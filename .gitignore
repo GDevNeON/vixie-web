@@ -10,6 +10,7 @@ node_modules/
 # test output
 test-results/
 playwright-report/
+screenshots/
 
 # logs
 npm-debug.log*

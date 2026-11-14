@@ -93,6 +93,6 @@ Screenshots (header/hero/footer representative full-page set):
 `screenshots/phase2-{en,vi}-{375,768,1440}.png` (light, Task 2-4) +
 `screenshots/phase2-{en,vi}-{375,768,1440}-dark.png` (dark, Task 2-5).
 
-## 👀 Want to learn more?
+## License
 
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+PolyForm Noncommercial License 1.0.0
