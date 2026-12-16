@@ -1,0 +1,246 @@
+/* The ink belongs to the paper. Only the rules draw; the contact, skyline,
+   labels and links stay in place even when the entrance is interrupted. */
+:is(#companion_response, #device_comparison) :is(h2, h3, p) {
+  position:relative;
+}
+:is(#companion_response, #device_comparison) :is(h2, h3, p)::after {
+  content:"";
+  position:absolute;
+  inset:auto auto calc(-1 * var(--space-1)) 0;
+  width:var(--space-6);
+  height:1px;
+  background:transparent;
+  transform-origin:left;
+  pointer-events:none;
+  transition:background-color var(--dur-hover) var(--ease);
+}
+:is(#companion_response, #device_comparison) h2::after {
+  bottom:calc(-1 * var(--space-2));
+  width:var(--space-8);
+  background:var(--color-text);
+}
+:is(#companion_response, #device_comparison):has(.scene[data-picture=windows]) h2::after {
+  background:var(--color-text-muted);
+}
+:is(#companion_response, #device_comparison):is(:target, :focus-within) h2::after {
+  background:var(--color-accent);
+}
+#companion_response .moment:focus-within p::after,
+#device_comparison:is(:target, :focus-within) p::after {
+  background:var(--color-text-muted);
+}
+
+/* Close the opening on its outer edge; start the pair on a shared rail. */
+#companion_response > h2 {
+  max-width:42rem;
+  margin-inline:auto;
+  text-align:start;
+}
+@media (min-width:1024px) {
+  #companion_response > h2 {
+    max-width:none;
+    text-align:end;
+  }
+  #companion_response > h2::after { left:auto;right:0; }
+}
+#companion_response .moments {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:var(--space-7) var(--space-6);
+  align-items:start;
+}
+#companion_response .moments::before { bottom:auto;pointer-events:none; }
+#companion_response .moment {
+  position:relative;
+  min-width:0;
+  padding-top:var(--space-4);
+}
+#companion_response .moment::before {
+  content:"";
+  position:absolute;
+  inset:0 0 auto;
+  height:1px;
+  background:var(--color-text);
+  transform-origin:left;
+  pointer-events:none;
+  transition:background-color var(--dur-hover) var(--ease);
+}
+#companion_response .moment[data-order="1"]::before { left:calc(-1 * var(--space-6)); }
+#companion_response .moment[data-order="2"] {
+  grid-column:1/-1;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  column-gap:var(--space-6);
+  align-items:center;
+}
+#companion_response .moment[data-order="2"]::before { background:var(--color-divider); }
+#companion_response .quiet_workspace { grid-area:1/2; }
+#companion_response .still .art { aspect-ratio:7/5; }
+#companion_response .still .wallpaper { transform-origin:22% 61%; }
+#companion_response .still[data-picture=windows] .wallpaper { transform-origin:30.6% 60.4%; }
+#companion_response .still figcaption { margin:var(--space-2) 0 0; }
+#companion_response .caption { min-width:0;padding:var(--space-4) 0 0; }
+#companion_response .caption p { max-width:46ch; }
+#companion_response .quiet_workspace + .caption {
+  grid-area:1/1;
+  padding:0;
+  max-width:32ch;
+}
+#companion_response .playback {
+  margin-top:var(--space-4);
+  padding:0;
+}
+#companion_response .play-actions > * { max-width:100%; }
+
+/* A pending swap may still show the previous scene. Reserve the longer
+   translation, but expose only the caption for the frame actually shown. */
+#companion_response .caption :is(h3, p):has([data-for]) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+}
+#companion_response .caption [data-for] {
+  grid-area:1/1;
+  display:block!important;
+  visibility:hidden;
+}
+#companion_response .scene[data-picture=android] + .caption [data-for=android],
+#companion_response .scene[data-picture=windows] + .caption [data-for=windows] {
+  visibility:visible;
+}
+#companion_response .scene[data-picture=windows] + .caption h3::after {
+  background:var(--color-divider);
+}
+#companion_response .moment:is(:focus-within, :has(.reaction:not([hidden]))) .caption h3::after,
+#companion_response .moments:focus-within .quiet_workspace + .caption h3::after,
+#companion_response .moments:focus-within .moment[data-order="2"]::before {
+  background:var(--color-accent);
+}
+@media (max-width:760px) {
+  #companion_response .moments {
+    grid-template-columns:minmax(0,1fr);
+    gap:var(--space-6);
+  }
+  #companion_response .moment[data-order="1"]::before { left:0; }
+  #companion_response .moment[data-order="2"] { display:flex;align-items:stretch; }
+  #companion_response .quiet_workspace + .caption { padding-top:var(--space-4);max-width:none; }
+}
+
+/* Project the tip, not the cursor's bounding box, onto the fingertip in
+   each original. The flipped Lucide path starts at (21,3) in 24 units. */
+:is(#companion_response, #device_comparison) .scene .pointer {
+  left:30.6%;
+  top:60.4%;
+  transform:translate(-87.5%,-12.5%) scaleX(-1);
+  pointer-events:none;
+}
+#device_comparison .scene.wallpaper_contact .pointer { left:35.4%;top:60.35%; }
+:is(#companion_response, #device_comparison) .pointer .glyph { background:var(--color-surface); }
+:is(#companion_response, #device_comparison) .pointer .glyph::after { background:var(--color-control-border); }
+:is(#companion_response, #device_comparison) .scene[data-picture=windows] .launcher {
+  inset:7% 0 0 4%;
+  flex-flow:column nowrap;
+  gap:3%;
+}
+:is(#companion_response, #device_comparison) .scene[data-picture=windows] .launcher span {
+  flex:none;
+  width:6%;
+  padding:0;
+  outline-color:transparent;
+}
+:is(#companion_response, #device_comparison) .scene[data-picture=android] .launcher span {
+  outline-color:var(--color-divider);
+}
+#companion_response .moment:focus-within .scene .launcher span,
+#device_comparison:focus-within .scene .launcher span {
+  outline-color:var(--color-canvas);
+}
+#device_comparison .chat-shape { pointer-events:none; }
+#companion_response .moment:focus-within .art,
+#device_comparison:has(> .secondary:focus) .art {
+  outline-color:var(--color-text);
+}
+#companion_response .moment:focus-within figcaption,
+#device_comparison:has(> .secondary:focus) figcaption {
+  color:var(--color-accent-text);
+}
+
+/* A separate media track keeps every radio, hint and fallback in flow.
+   Start stacked, then restore the opening's five/seven split when it fits. */
+#device_comparison {
+  container:device-story / inline-size;
+  text-align:start;
+}
+#device_comparison > .lead { margin-inline:0; }
+#device_comparison .comparison {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--space-6);
+  align-items:start;
+  padding-top:var(--space-4);
+  border-top:1px solid var(--color-text);
+}
+#device_comparison .compare {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  min-inline-size:0;
+  align-self:stretch;
+  /* Stack each hint at its own height. The check stays in flow even when
+     invisible, so selecting either option cannot resize these rows. */
+  grid-auto-rows:auto;
+}
+#device_comparison .compare label {
+  min-height:var(--space-7);
+  flex-wrap:wrap;
+  gap:var(--space-4);
+  justify-content:space-between;
+  border-inline:none;
+  border-block:0;
+  border-bottom:1px solid var(--color-divider);
+  border-radius:0;
+  padding:var(--space-stack) var(--space-4);
+}
+/* At large text sizes, keep the selection mark and focus ring above the dock. */
+@container device-story (width < 12rem) {
+  #device_comparison .compare label {
+    padding:var(--space-4) var(--space-1);
+    gap:var(--space-2);
+  }
+}
+#device_comparison .choice-copy { flex:1 1 9rem;min-width:0;max-width:none; }
+#device_comparison .choice-name { white-space:normal; }
+#device_comparison .compare .check { min-width:0;flex-direction:row; }
+#device_comparison .comparison > figure {
+  position:relative;
+  inset:auto;
+  translate:none;
+  width:min(100%,38rem);
+  margin:0 auto;
+  text-align:start;
+}
+#device_comparison .wallpaper_contact[data-picture=android] figcaption {
+  width:min(100%,17rem);
+  margin-inline:auto;
+}
+#device_comparison .wallpaper_contact .art::after {
+  content:"";
+  position:absolute;
+  inset:auto auto 0 0;
+  width:100%;
+  height:2px;
+  background:var(--color-accent);
+  pointer-events:none;
+  transform:scaleX(.25);
+  transform-origin:left;
+  transition:transform var(--dur-mid) var(--ease);
+}
+#device_comparison .wallpaper_contact[data-picture=windows] .art::after { transform-origin:right; }
+#device_comparison:focus-within .wallpaper_contact .art::after { transform:scaleX(1); }
+#device_comparison > .secondary { max-width:100%;text-align:start; }
+@media (min-width:1024px) {
+  @container device-story (width >= 57rem) {
+    #device_comparison .comparison {
+      grid-template-columns:minmax(0,5fr) minmax(0,7fr);
+    }
+    #device_comparison .compare { grid-auto-rows:1fr; }
+    #device_comparison .comparison > figure { align-self:center; }
+  }
+}

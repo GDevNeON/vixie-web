@@ -1,0 +1,526 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync } from 'node:fs';
+import { en, vi } from '../src/i18n/phase';
+
+const locales = { en, vi };
+const names = { android: 'Android', windows: 'Windows' };
+const systems = ['android', 'windows'] as const;
+const pair = ['contact_before', 'contact_after'] as const;
+const scenes = [...pair, 'quiet_workspace', 'wallpaper_contact'] as const;
+type OS = keyof typeof names;
+type Lang = keyof typeof locales;
+type Kind = typeof scenes[number];
+const frame = ['wallpaper_intro', 'companion_response', 'device_comparison', 'wallpaper_setup', 'cost_and_download'];
+const group = '#companion_response .moments';
+const comparison = '#device_comparison';
+const setupLink = comparison + ' > a[href$="#wallpaper_setup"]';
+const figure = (p: Page, kind: Kind) => p.locator('figure.scene.' + kind);
+const radio = (p: Page, os: OS) => p.locator('input[name=compare][value=' + os + ']');
+const destination = (lang: Lang, os: OS) => '/' + lang + '/?platform=' + os;
+const profile = (project: string) => project.endsWith('desktop') ? 1440 : project.endsWith('tablet') ? 768 : 320;
+const viewport = (width: number) => ({ width, height: width === 320 ? 568 : width < 760 ? 844 : 900 });
+
+test.setTimeout(90_000);
+
+// Bind landmark expectations to the reviewed images, not to whatever URL the
+// template emits. A withheld source must exercise recovery instead of a skip.
+const hashes = {
+  android: [
+    '26ca0aeb851cd16887242f96d6778f316666f7a8da5e1fdf9354f34cb0163fdc',
+    'b55d0cee905b39910a93075473eb51f48e7444d13694f62fb5000670a77156f0',
+    'f4aacddc321783752414ba8d5f6e92d1a102bcf89105db2a61bca0d776241425',
+    '5ca0057915f40a2eab54fbf081d820e5d683cf95c05d9991e6b86035da11da6d',
+  ],
+  windows: [
+    '91624b58c88afc8d2785d74c3a661073735c019b2b9d002e65df635f4531ceeb',
+    'a64417d1fedd838fde4b25932f8aa38761ff53b6e6e446ab4c5b611384c1a3e1',
+    'b6362676a170cb4f080d6e2831c9af0e1b7dc95a9d60030ffc358f516f678281',
+    '34b4082b832330fa8195e55c4013ef0581470d96a092e50b367d0cc6a08b2a36',
+  ],
+};
+const review = process.env.VIXIE_REVIEW === '1' && process.env.VIXIE_PUBLIC !== '1' &&
+  process.env.VERCEL !== '1' && !Object.hasOwn(process.env, 'VERCEL_URL');
+const available = new Set<string>();
+if (review) for (const os of systems) for (const [i, kind] of scenes.entries()) {
+  const file = new URL('../src/assets/phase-01/' + os + '_' + kind + '.webp', import.meta.url);
+  try {
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (stat?.isFile() && stat.size < 2_000_000 &&
+        createHash('sha256').update(readFileSync(file)).digest('hex') === hashes[os][i]) {
+      available.add(os + '_' + kind);
+    }
+  } catch { /* Inaccessible input must also produce the text path. */ }
+}
+const present = (os: OS, kind: Kind) => available.has(os + '_' + kind);
+
+function noPlayback(page: Page) {
+  const requests = new Set<string>();
+  const errors: string[] = [];
+  page.on('pageerror', err => errors.push(err.message));
+  page.on('download', item => errors.push(item.url()));
+  page.on('request', req => {
+    const url = new URL(req.url());
+    requests.add(url.href);
+    if (req.resourceType() === 'media' || /\.(?:moc3|model3\.json|glb|wasm|webm|mp4|mp3|wav|apk|exe|msi)$/i.test(url.pathname))
+      errors.push(url.href);
+  });
+  return async () => {
+    const optional = await page.locator('.contact_after img.wallpaper').evaluate(img =>
+      ['data-full-android', 'data-full-windows'].map(key => img.getAttribute(key))
+        .filter(Boolean).map(src => new URL(src!, location.href).href));
+    expect(optional.filter(url => requests.has(url)), 'No HD transfer on the static route').toEqual([]);
+    expect(errors).toEqual([]);
+    await expect(page.locator(group + ' .playback')).toHaveCount(1);
+    await expect(page.locator(group + ' progress:visible')).toHaveCount(0);
+  };
+}
+
+async function center(target: Locator) {
+  await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(target).toBeInViewport();
+}
+
+async function open(page: Page, lang: Lang, os: OS, hash = '') {
+  await page.goto(destination(lang, os) + hash);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect(await page.locator('main > section').evaluateAll(nodes => nodes.map(node => node.id))).toEqual(frame);
+  await expect(page.locator('html')).toHaveAttribute('data-os', os);
+  await expect(radio(page, os)).toBeChecked();
+  const t = locales[lang];
+  await expect(page.locator('#companion_response h2')).toHaveAccessibleName(t['phase.response']);
+  await expect(page.locator(comparison + ' h2')).toHaveAccessibleName(t['phase.compare']);
+  await expect(page.locator(group + ' > article')).toHaveCount(3);
+  for (const platform of systems) {
+    const option = radio(page, platform);
+    await expect(option).toHaveAccessibleName(names[platform]);
+    await expect(option).toHaveAccessibleDescription(t[platform === 'android' ? 'phase.androidHint' : 'phase.windowsHint']);
+  }
+  await expect(page.locator(setupLink)).toHaveAccessibleName(t['phase.setupLink']);
+}
+
+async function inspectScene(page: Page, lang: Lang, os: OS, kind: Kind, failed = false) {
+  const t = locales[lang];
+  const node = figure(page, kind);
+  const img = node.locator('img.wallpaper');
+  const caption = node.locator('figcaption [data-for=' + os + ']');
+  const alt = t[kind === 'contact_before' ? 'phase.beforeAlt' : kind === 'quiet_workspace' ?
+    'phase.quietAlt' : os === 'android' ? 'phase.androidEyes' : 'phase.windowsEyes'];
+  await center(node);
+  await expect(node).not.toHaveAttribute('data-pending');
+  await expect(node).toHaveAttribute('data-picture', os);
+  await expect(caption).toBeVisible();
+  await expect(caption).toHaveText(t['phase.simulation'].replace('{os}', names[os]));
+  const src = await img.getAttribute('data-' + os);
+  expect(Boolean(src), kind + ' eligibility').toBe(present(os, kind));
+  const recovery = node.locator('.image-fallback');
+  if (!src || failed) {
+    await expect(recovery).toBeVisible();
+    await expect(recovery.locator('[data-description]')).toHaveText(alt);
+    await expect(img).toBeHidden();
+    await expect(node.locator('.fallback-actions a[href$="#wallpaper_setup"]')).toBeVisible();
+    await expect(node.locator('.fallback-actions a[href$="#guides"]')).toBeVisible();
+    return;
+  }
+  await expect(recovery).toBeHidden();
+  await expect(node).toHaveAttribute('data-ready', os);
+  await expect(img).toBeVisible();
+  await expect(img).toHaveAttribute('alt', alt);
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) =>
+    el.complete && el.naturalWidth > 0 ? el.currentSrc : '')).toBe(new URL(src, page.url()).href);
+  await expect(node.locator('.launcher[aria-hidden=true] img:visible')).toHaveCount(5);
+  await expect(node.locator('.pointer:visible')).toHaveCount(os === 'windows' && kind !== 'quiet_workspace' ? 1 : 0);
+  await expect(node.locator('.chat-shape:visible')).toHaveCount(os === 'windows' && kind === 'wallpaper_contact' ? 1 : 0);
+  await expect(node.locator('.art :is(a,button,input,textarea,[contenteditable],[tabindex])')).toHaveCount(0);
+}
+
+async function captions(page: Page, lang: Lang, os: OS) {
+  const t = locales[lang];
+  const articles = page.locator(group + ' > article');
+  for (const [index, title] of [t['phase.before'], t[os === 'android' ? 'phase.after' : 'phase.click'], t['phase.quiet']].entries()) {
+    const article = articles.nth(index);
+    await expect(article.locator('.' + scenes[index])).toHaveCount(1);
+    await expect(article.locator('.caption h3')).toHaveAccessibleName(title);
+  }
+  await expect(articles.first().locator('.caption p')).toHaveText(t['phase.sleep']);
+  await expect(articles.nth(1).locator('.caption p [data-for=' + os + ']')).toBeVisible();
+  await expect(articles.nth(1).locator('.caption p [data-for=' + os + ']'))
+    .toHaveText(t[os === 'android' ? 'phase.androidEyes' : 'phase.windowsEyes']);
+  await expect(articles.last().locator('.caption p')).toHaveText(t['phase.rest']);
+}
+
+
+// Coordinates are fractions of the reviewed originals. The Android visitor
+// approaches the contact rather than holding it; the Windows hand is already
+// extended. Test camera registration, not invented motion between those frames.
+const landmarks = {
+  android: {
+    seam: [.2254, .6122], visitor: [.1595, .6444], horizon: [.4, .5133],
+    leftEye: [.7035, .3826], rightEye: [.7747, .3256], comparison: [.2734, .5898],
+  },
+  windows: {
+    seam: [.306, .6039], visitor: [.306, .6039], horizon: [.43, .5176],
+    leftEye: [.7342, .4023], rightEye: [.797, .352], comparison: [.3542, .6035],
+  },
+};
+
+async function registration(page: Page, os: OS) {
+  const planes = await page.evaluate(({ os, marks, kinds }) => {
+    return kinds.map(kind => {
+      const scene = document.querySelector('figure.scene.' + kind)!;
+      if (!scene.hasAttribute('data-ready')) return null;
+      const art = scene.querySelector('.art')!.getBoundingClientRect();
+      const image = scene.querySelector<HTMLImageElement>('img.wallpaper')!;
+      const box = image.getBoundingClientRect();
+      const style = getComputedStyle(image);
+      const fit = style.objectFit === 'cover' ? Math.max : Math.min;
+      const scale = fit(box.width / image.naturalWidth, box.height / image.naturalHeight);
+      const width = scale * image.naturalWidth;
+      const height = scale * image.naturalHeight;
+      const [x, y] = style.objectPosition.split(' ').map(v => parseFloat(v) / 100);
+      const left = box.left - art.left + x * (box.width - width);
+      const top = box.top - art.top + y * (box.height - height);
+      const project = ([u, v]: number[]) => [left + width * u, top + height * v];
+      const compare = kind === 'wallpaper_contact';
+      const quiet = kind === 'quiet_workspace';
+      const points = (compare ? [marks.comparison] : quiet ? [marks.horizon] :
+        [marks.seam, marks.visitor, marks.horizon, marks.leftEye, marks.rightEye]).map(project);
+      const errors: string[] = [];
+      const target = compare ? (os === 'android' ? [768, 1152] : [960, 640]) : [840, 600];
+      if (image.naturalWidth !== target[0] || image.naturalHeight !== target[1]) errors.push('wrong source size');
+      if (![left, top, width - art.width, height - art.height, box.width - art.width, box.height - art.height]
+        .every(v => Math.abs(v) < 1)) errors.push('crop or letterbox');
+      if (style.transform !== 'none' || style.objectFit === 'fill') errors.push('transformed subject');
+      for (const [px, py] of points) {
+        if (px <= 0 || py <= 0 || px >= art.width || py >= art.height) errors.push('lost landmark');
+      }
+      const icons = Array.from(scene.querySelectorAll<HTMLElement>('.launcher span'), el => {
+        const icon = el.getBoundingClientRect();
+        const img = el.querySelector('img')!;
+        if (!img.complete || !img.naturalWidth || !icon.width || !icon.height) errors.push('missing launcher');
+        if (icon.left < art.left - 1 || icon.right > art.right + 1 ||
+          icon.top < art.top - 1 || icon.bottom > art.bottom + 1) errors.push('clipped launcher');
+        const dx = icon.left - art.left;
+        const dy = icon.top - art.top;
+        if (points.some(([px, py]) => px >= dx && px <= dx + icon.width &&
+          py >= dy && py <= dy + icon.height)) errors.push('obscured landmark');
+        return [dx, dy, icon.width, icon.height];
+      });
+      for (let i = 1; i < icons.length; i++) {
+        const axis = os === 'windows' ? 1 : 0;
+        if (icons[i][axis] < icons[i-1][axis] + icons[i-1][axis+2]) errors.push('launcher orientation or overlap');
+      }
+      if (os === 'windows' && !quiet) {
+        // Lucide cursor's tip is (3, 3) on a mirrored 24-unit glyph.
+        const glyph = scene.querySelector('.pointer[aria-hidden=true] .glyph')!.getBoundingClientRect();
+        const [px, py] = points[0];
+        if (Math.hypot(glyph.left + .875 * glyph.width - art.left - px,
+          glyph.top + .125 * glyph.height - art.top - py) > 2) errors.push('cursor misses hand');
+        if (compare) {
+          const chat = scene.querySelector('.chat-shape[aria-hidden=true]')!;
+          const rect = chat.getBoundingClientRect();
+          if (chat.textContent?.trim() || rect.left < art.left + .6 * art.width ||
+            rect.top < art.top + .7 * art.height || rect.right > art.right + 1 ||
+            rect.bottom > art.bottom + 1) errors.push('chat not empty and clear');
+        }
+      }
+      return { kind, errors, baseline: art.bottom, offsets: [...points.flat(), ...icons.flat()] };
+    });
+  }, { os, marks: landmarks[os], kinds: scenes });
+  for (const plane of planes) if (plane) expect(plane.errors, os + ' ' + plane.kind).toEqual([]);
+  const [before, after] = planes;
+  if (!before || !after) return;
+  const drift = before.offsets.map((v, i) => Math.abs(v - after.offsets[i]));
+  expect(Math.max(...drift), 'registered hand, eyes, horizon and launcher').toBeLessThan(1);
+  if (page.viewportSize()!.width >= 1024) {
+    expect(Math.abs(before.baseline - after.baseline), 'art baseline').toBeLessThan(1);
+  }
+}
+
+async function layout(page: Page) {
+  expect(await page.evaluate(() => {
+    const problems: string[] = [];
+    const root = document.documentElement;
+    if (root.scrollWidth > root.clientWidth + 1) problems.push('horizontal travel');
+    const articles = Array.from(document.querySelectorAll('.moments > article'));
+    const [first, next] = articles.map(a => a.getBoundingClientRect());
+    if (innerWidth <= 760 && first.bottom > next.top + 1) problems.push('not stacked');
+    if (innerWidth >= 1200 && first.right > next.left + 1) problems.push('not paired');
+    const visible = (el: Element) => el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+    const scope = document.querySelectorAll('#companion_response, #device_comparison');
+    for (const section of scope) {
+      const art = Array.from(section.querySelectorAll('.art')).filter(visible).map(el => el.getBoundingClientRect());
+      for (const el of section.querySelectorAll('h2,h3,p,figcaption,label,.hint,.secondary,.art,article,fieldset')) {
+        if (!visible(el)) continue;
+        const b = el.getBoundingClientRect();
+        const key = el.className || el.tagName;
+        if (b.left < -1 || b.right > root.clientWidth + 1) problems.push('outside: ' + key);
+        if (el.matches('article,.art')) continue;
+        if (el.clientWidth && el.scrollWidth > el.clientWidth + 1) problems.push('overflow: ' + key);
+        if (getComputedStyle(el).overflowY !== 'visible' && el.clientHeight && el.scrollHeight > el.clientHeight + 1) problems.push('clipped: ' + key);
+        if (art.some(a => b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top))
+          problems.push('over art: ' + key);
+      }
+      for (const el of [section, ...section.querySelectorAll('.comparison,.moment,.scene,.moments')]) {
+        if (['sticky', 'fixed'].includes(getComputedStyle(el).position)) problems.push('pinned: ' + el.className);
+      }
+    }
+    return problems;
+  })).toEqual([]);
+}
+
+async function choose(page: Page, os: OS) {
+  const from = os === 'android' ? 'windows' : 'android';
+  await radio(page, from).focus();
+  await page.keyboard.press(os === 'android' ? 'ArrowLeft' : 'ArrowRight');
+  await expect(radio(page, os)).toBeFocused();
+  await expect(radio(page, os)).toBeChecked();
+  await expect(page.locator('html')).toHaveAttribute('data-os', os);
+  expect(new URL(page.url()).searchParams.get('platform')).toBe(os);
+}
+
+async function setup(page: Page) {
+  const link = page.locator(setupLink);
+  await center(link);
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#wallpaper_setup$/);
+  await expect(page.locator('#wallpaper_setup')).toBeInViewport();
+}
+
+for (const os of systems) for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test('R.populated A13 A16: skip, jump past the pair and return · ' + os + ' · ' + reducedMotion,
+    async ({ page }) => {
+      const staticRoute = noPlayback(page);
+      const lang = reducedMotion === 'reduce' ? 'en' : 'vi';
+      await page.emulateMedia({ reducedMotion });
+      await open(page, lang, os);
+      await page.keyboard.press('Tab');
+      await expect(page.locator('.skip')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#main')).toBeFocused();
+      await center(page.locator('#cost_and_download'));
+      await inspectScene(page, lang, os, 'wallpaper_contact');
+      for (const kind of ['quiet_workspace', 'contact_after', 'contact_before'] as const)
+        await inspectScene(page, lang, os, kind);
+      await captions(page, lang, os);
+      await registration(page, os);
+      await layout(page);
+      await expect(radio(page, os)).toBeChecked();
+      await setup(page);
+      await staticRoute();
+    });
+}
+
+test('R.overflow: 320 to wide and back without a platform change', async ({ page }, info) => {
+  const os = info.project.name.endsWith('phone') ? 'windows' : 'android';
+  const staticRoute = noPlayback(page);
+  await page.setViewportSize(viewport(320));
+  await open(page, 'vi', os);
+  for (const width of [320, 1440, 320]) {
+    await page.setViewportSize(viewport(width));
+    for (const kind of scenes) await inspectScene(page, 'vi', os, kind);
+    await captions(page, 'vi', os);
+    await registration(page, os);
+    await layout(page);
+    await expect(radio(page, os)).toBeChecked();
+    expect(new URL(page.url()).searchParams.get('platform')).toBe(os);
+  }
+  await setup(page);
+  await staticRoute();
+});
+
+test('R.long-text: quiet, simulation and comparison copy wraps clear of artwork at 200%', async ({ page }, info) => {
+  const staticRoute = noPlayback(page);
+  const width = profile(info.project.name);
+  await page.setViewportSize(viewport(width));
+  for (const lang of ['en', 'vi'] as const) {
+    const os = lang === 'en' ? 'android' : 'windows';
+    await open(page, lang, os, '#companion_response');
+    for (const kind of scenes) await inspectScene(page, lang, os, kind);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+      for (const node of document.querySelectorAll(
+        '.moments figcaption span, .moments article:last-child .caption p, ' +
+        '#device_comparison figcaption span, #device_comparison .lead, .compare .hint')) {
+        node.append(' ' + node.textContent);
+      }
+    });
+    await layout(page);
+    await setup(page);
+    await staticRoute();
+  }
+});
+
+for (const [index, kind] of pair.entries()) {
+  test('R.populated: isolate failed ' + kind + ' without losing its sibling', async ({ page }) => {
+    const os = index ? 'windows' : 'android';
+    const staticRoute = noPlayback(page);
+    await open(page, 'vi', os);
+    const img = figure(page, kind).locator('img.wallpaper');
+    const src = await img.getAttribute('data-' + os);
+    let failures = 0;
+    if (src) {
+      await page.route(new URL(src, page.url()).href, route => { failures++; return route.abort(); });
+      await page.reload();
+    }
+    await inspectScene(page, 'vi', os, kind, true);
+    if (src) expect(failures).toBeGreaterThan(0);
+    await inspectScene(page, 'vi', os, pair[1 - index]);
+    await inspectScene(page, 'vi', os, 'quiet_workspace');
+    await inspectScene(page, 'vi', os, 'wallpaper_contact');
+    await captions(page, 'vi', os);
+    await setup(page);
+    await staticRoute();
+  });
+}
+
+test('A16: a late decode cannot change the chosen device or pair old art with new text', async ({ page }) => {
+  const staticRoute = noPlayback(page);
+  await open(page, 'en', 'android', '#device_comparison');
+  const affected = ['contact_after', 'wallpaper_contact'] as const;
+  for (const kind of affected) await inspectScene(page, 'en', 'android', kind);
+  const held = affected.filter(kind => present('windows', kind) && present('android', kind));
+  // Delay the real candidate decodes, not the request or the visible image.
+  // Reject after reversal so an obsolete failure must not replace a good scene.
+  await page.evaluate(kinds => {
+    const urls = kinds.map(kind => {
+      const img = document.querySelector<HTMLImageElement>('figure.' + kind + ' img.wallpaper')!;
+      return new URL(img.dataset.windows!, location.href).href;
+    });
+    const original = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      const index = urls.indexOf(this.src);
+      if (index < 0) return original.call(this);
+      document.documentElement.setAttribute('data-held-' + kinds[index], '');
+      return new Promise<void>((_, reject) => window.addEventListener('release-test-image',
+        () => reject(new DOMException('Superseded image', 'EncodingError')), { once: true }));
+    };
+    window.addEventListener('release-test-image', () => { HTMLImageElement.prototype.decode = original; }, { once: true });
+  }, held);
+  await choose(page, 'windows');
+  for (const kind of held) {
+    const node = figure(page, kind);
+    await center(node);
+    await expect(page.locator('html')).toHaveAttribute('data-held-' + kind, '');
+    await expect(node).toHaveAttribute('aria-busy', 'true');
+    await expect(node).toHaveAttribute('data-picture', 'android');
+    await expect(node.locator('img.wallpaper')).toHaveAttribute('alt', en['phase.androidEyes']);
+    await expect(node.locator('figcaption [data-for=android]')).toBeVisible();
+    await expect(node.locator('.pointer')).toBeHidden();
+    if (kind === 'contact_after') await captions(page, 'en', 'android');
+  }
+  await choose(page, 'android');
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event('release-test-image'));
+    await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  });
+  for (const kind of affected) await inspectScene(page, 'en', 'android', kind);
+  await captions(page, 'en', 'android');
+  await choose(page, 'windows');
+  for (const kind of scenes) await inspectScene(page, 'en', 'windows', kind);
+  await captions(page, 'en', 'windows');
+  await setup(page);
+  await staticRoute();
+});
+
+
+async function keyboardClearance(target: Locator) {
+  await expect(target).toBeFocused();
+  await expect.poll(() => target.evaluate(el => {
+    const dock = document.querySelector('.hero .action-bar.docked');
+    if (!dock) return ['dock not active'];
+    if (!el.matches(':focus-visible')) return ['no keyboard focus'];
+    const painted = el.closest('label') ?? el;
+    const box = painted.getBoundingClientRect();
+    const outline = getComputedStyle(painted);
+    const halo = Math.max(6, parseFloat(outline.outlineWidth) + parseFloat(outline.outlineOffset));
+    const issues: string[] = [];
+    if (outline.outlineStyle === 'none' || !parseFloat(outline.outlineWidth)) issues.push('no focus outline');
+    if (box.left < halo - 1 || box.right > document.documentElement.clientWidth - halo + 1 ||
+        box.top < halo - 1) issues.push('focus halo clipped by viewport');
+    if (box.bottom + halo > dock.getBoundingClientRect().top + 1) issues.push('focus halo under dock');
+    return issues;
+  }), { message: 'Keyboard target and its 6px halo clear the viewport and dock' }).toEqual([]);
+}
+
+for (const lang of ['en', 'vi'] as const) {
+  test('A16 R.long-text: keyboard focus clears dock during a delayed portrait decode · ' + lang, async ({ page }) => {
+    const staticRoute = noPlayback(page);
+    const kind = 'wallpaper_contact';
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, lang, 'windows', '#device_comparison');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await inspectScene(page, lang, 'windows', kind);
+    const node = figure(page, kind);
+    const picture = node.locator('img.wallpaper');
+    const src = await picture.getAttribute('data-android');
+    expect(Boolean(src)).toBe(present('android', kind));
+    const android = radio(page, 'android');
+    const windows = radio(page, 'windows');
+    const link = page.locator(setupLink);
+
+    // Seed the starting point in keyboard modality; the arrows and tabs below
+    // follow browser focus order. Never recenter the setup link after Tab.
+    await page.keyboard.press('Tab');
+    await center(windows.locator('..'));
+    await windows.focus();
+    await keyboardClearance(windows);
+
+    if (src && present('windows', kind)) {
+      const url = new URL(src, page.url()).href;
+      let requests = 0;
+      let release = () => {};
+      const held = new Promise<void>(resolve => { release = resolve; });
+      await page.route(url, async route => {
+        requests++;
+        await held;
+        await route.continue();
+      });
+      try {
+        // Keep this sequence adjacent, as a visitor may Tab before the next
+        // animation frame. No waits on the picture until Tab has landed.
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('Tab');
+        await expect(android).toBeChecked();
+        await expect.poll(() => requests, { message: 'Exact Android derivative request held' }).toBeGreaterThan(0);
+        await expect(node).toHaveAttribute('data-picture', 'windows');
+        await expect(node).toHaveAttribute('aria-busy', 'true');
+        await keyboardClearance(link);
+        release();
+        await expect(node).toHaveAttribute('data-ready', 'android');
+        await expect(node).not.toHaveAttribute('aria-busy');
+        await expect.poll(() => picture.evaluate((img: HTMLImageElement) =>
+          img.complete && img.naturalHeight > img.naturalWidth ? img.currentSrc : '')).toBe(url);
+        await keyboardClearance(link);
+        await page.keyboard.press('Shift+Tab');
+        await keyboardClearance(android);
+      } finally {
+        release();
+      }
+    } else {
+      // No matched pair available. Exercise the real focus order for the
+      // rendered fallback, not the single-Tab contract of an image-only scene.
+      await page.keyboard.press('ArrowLeft');
+      await expect(android).toBeChecked();
+      await keyboardClearance(android);
+      const recovery = node.locator('.image-fallback');
+      if (src) {
+        await expect(recovery).toBeHidden();
+      } else {
+        await expect(recovery).toBeVisible();
+        await expect(recovery.locator('[data-description]')).toHaveText(locales[lang]['phase.androidEyes']);
+        for (const href of ['#wallpaper_setup', '#guides']) {
+          await page.keyboard.press('Tab');
+          await keyboardClearance(recovery.locator('a[href$="' + href + '"]'));
+        }
+      }
+    }
+    await page.keyboard.press('Tab');
+    await keyboardClearance(link);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#wallpaper_setup$/);
+    await expect(page.locator('#wallpaper_setup')).toBeInViewport();
+    await staticRoute();
+  });
+}

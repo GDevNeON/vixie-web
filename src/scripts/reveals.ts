@@ -63,16 +63,20 @@ const edgeSelector = '#companion_response, #device_comparison, #wallpaper_setup,
 // its opening owners in the HTML before first paint and before image decode.
 const registry = {
   A01: `html, main#main, #wallpaper_intro.hero, .hero-copy, .hero-art, ${edgeSelector}`,
-  A04: '.action-bar .dock-language, .action-bar .dock-menu, .dock-menu .glyph',
+  A02: '.skip, .plain-nav, .plain-nav a',
+  A03: '.site-nav, .mast, .mast .logo, .mast .logo .wordmark',
+  A04: '.action-bar .dock-language, .action-bar .dock-menu, .dock-menu .glyph, .mast .nav-links a, .utilities a, .utilities button, .utilities .glyph',
+  A06: '#sheet, .sheet-body, .sheet-top, #menu-title, #sheet [data-close], #sheet nav, #sheet nav a, #sheet .sheet-actions',
+  A07: '#sheet .appearance, #sheet .appearance :is(label, input, legend, .glyph)',
   A05: '.action-slot, .action-bar, .action-bar > a[data-download], .action-bar .primary .glyph, .action-bar .comparison-link, .comparison-link .glyph',
   A08: `.hero h1, .hero h1 > span[data-for], .hero .lead, :is(${edgeSelector}) :is(h2, h3, p):not(.label)`,
   A09: `fieldset.platforms, fieldset.platforms > label, fieldset.platforms input,
     .platforms .choice-copy, .platforms .choice-name, .choice-name .glyph,
     .platforms .hint, .platforms .check, .check .glyph, .check .label`,
   A10: '#availability, #availability > span[data-for], #cost-status, #cost-status h3, #cost-status span[data-for], #cost-status .label',
-  'A11 A12': '.opening, .opening .art, .opening img.wallpaper',
-  A11: `.opening figcaption, .opening figcaption > span[data-for], .opening .cmyk,
-    .opening .cmyk > i, .opening .image-fallback, .opening .fallback-actions, .opening .fallback-actions a`,
+  'A11 A12': '.scene, .scene .art, .scene img.wallpaper',
+  A11: `.scene figcaption, .scene figcaption > span[data-for], .opening .cmyk,
+    .opening .cmyk > i, .scene .image-fallback, .scene .fallback-actions, .scene .fallback-actions a`,
   A12: `.scene .launcher, .scene .launcher > span, .scene .launcher > span > img,
     .scene .pointer, .scene .pointer .glyph, .scene .chat-shape, .scene .chat-shape .glyph`,
   A15: '.scene .image-fallback p, .scene .image-fallback [data-description]',
@@ -90,6 +94,12 @@ export function installReferenceReveals(resuming = false, root = document) {
   const { signal } = abort
   const running = new Map<Animation, HTMLElement>()
   const edges = [...root.querySelectorAll<HTMLElement>(edgeSelector)]
+  // A sliver of empty leading paper in the first viewport is not the
+  // beginning of the response. Observe the heading at its real position.
+  const edgeAnchor = (section: HTMLElement) =>
+    section.matches('#companion_response,#device_comparison')
+      ? section.querySelector<HTMLElement>(':scope > h2') ?? section
+      : section
   const hero = root.querySelector<HTMLElement>('#wallpaper_intro.hero')
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
   const restore = resuming || navigation?.type === 'back_forward' || navigation?.type === 'reload' || !!location.hash
@@ -152,23 +162,34 @@ export function installReferenceReveals(resuming = false, root = document) {
     ? new IntersectionObserver(entries => {
         if (signal.aborted) return
         for (const entry of entries) {
-          const section = entry.target as HTMLElement
-          if (section.dataset.revealPlayed || !entry.isIntersecting) continue
+          const section = entry.target.closest<HTMLElement>(edgeSelector)
+          if (!section || section.dataset.revealPlayed || !entry.isIntersecting) continue
           consume(section)
           if (entry.boundingClientRect.top < 0 || section.contains(root.activeElement)) continue
           play(section, 'edge-' + section.id, 'scaleX(0)', 0, 180, '::before')
+          if (section.id === 'companion_response' || section.id === 'device_comparison') {
+            const title = section.querySelector<HTMLElement>(':scope > h2')
+            if (title) play(title, 'title-' + section.id, 'scaleX(0)', 0, 180, '::after')
+          }
+          if (section.id === 'companion_response') {
+            // Register the two matched frames on one line, then the quieter
+            // workspace. Never move, mask or redraw the subject itself.
+            section.querySelectorAll<HTMLElement>('.moment').forEach((article, i) => {
+              play(article, 'response-' + i, 'scaleX(0)', 80 * i, 180, '::before')
+            })
+          }
         }
       })
     : undefined
 
   function consume(section: HTMLElement) {
-    observer?.unobserve(section)
+    observer?.unobserve(edgeAnchor(section))
     mark(section)
   }
 
   function consumeThrough(y: number) {
     for (const section of edges) {
-      if (!section.dataset.revealPlayed && section.getBoundingClientRect().top + scrollY <= y) consume(section)
+      if (!section.dataset.revealPlayed && edgeAnchor(section).getBoundingClientRect().top + scrollY <= y) consume(section)
     }
   }
 
@@ -176,7 +197,7 @@ export function installReferenceReveals(resuming = false, root = document) {
   consumeThrough(readY + innerHeight)
   for (const section of edges) {
     if (section.dataset.revealPlayed) continue
-    if (observer) observer.observe(section)
+    if (observer) observer.observe(edgeAnchor(section))
     else consume(section)
   }
 
