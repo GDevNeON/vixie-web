@@ -399,7 +399,7 @@ export function mountGroup(group, kind, width, settings, deps) {
     const steps=codes.map(code=>node('section',{id:'read-step-'+code,tabindex:-1},h(''),p(''),
       app.mode!=='minimum'?p(''):null));
     const toc=node('details',{class:'mobile-toc'},node('summary',{},label('contents')),
-      ...codes.map((key,i)=>{
+      ...codes.map((_key,i)=>{
         const jump=link('','#read-step-'+(i+1),{'data-toc':String(i+1)});
         jump.addEventListener('click',e=>{e.preventDefault();activate(i);});
         return jump;
@@ -429,7 +429,7 @@ export function mountGroup(group, kind, width, settings, deps) {
       paintArticle();
     },'navigation-os'),osLink,help,closer);
     dialog.addEventListener('close',()=>menu.focus({preventScroll:true}));
-    const rail=node('nav',{'aria-label':label('related')},...codes.map((key,i)=>{
+    const rail=node('nav',{'aria-label':label('related')},...codes.map((_key,i)=>{
       const step=link('','#read-step-'+(i+1),{'data-step':String(i+1)});
       step.addEventListener('click',e=>{e.preventDefault();activate(i);});
       return step;
