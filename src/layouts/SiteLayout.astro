@@ -2,7 +2,7 @@
 import '../styles/global.css'
 import Navigation from '../components/phase/Navigation.astro'
 import Footer from '../components/phase/Footer.astro'
-import { copy, type Page, type Locale } from '../components/phase/content'
+import { copy, releaseLabels, type Page, type Locale } from '../components/phase/content'
 interface Props {
   lang:Locale
   page:Page|'content'
@@ -12,6 +12,8 @@ interface Props {
 }
 const {lang,page,title,rootError}=Astro.props
 const {t,link}=copy(lang)
+const releaseCopy = page === 'home' || page === 'download' || page === 'explore'
+  ? JSON.stringify(releaseLabels(lang)) : undefined
 const isEnglish=lang==='en'
 const pageTitle=page==='home'?'VixieAI | '+t('landing'):(title??'VixieAI')+' | VixieAI'
 const description=page==='home'?t('description'):pageTitle
@@ -77,7 +79,7 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
       })()
     </script>
   </head>
-  <body data-page={page} data-root-error={rootError||undefined}>
+  <body data-page={page} data-root-error={rootError||undefined} data-release-copy={releaseCopy}>
     <a class="skip" href="#main">{t('skip')}</a>
     <Navigation lang={lang} home={page==='home'} />
     <noscript><nav class="wrap plain-nav">

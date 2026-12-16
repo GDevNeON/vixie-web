@@ -1,6 +1,8 @@
 // @ts-check
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
 
 import react from '@astrojs/react';
@@ -91,10 +93,57 @@ const phaseMedia = {
   }
 };
 
+// Astro copies publicDir independently of Vite in some build modes. Stage
+// only runtime inputs, before either builder can discover the legacy archive.
+function publicTree() {
+  const root = fileURLToPath(new URL('.', import.meta.url));
+  const files = [
+    'favicon.ico', 'favicon.svg', 'release-news.json',
+    'licenses/fluent-color.txt', 'licenses/lucide.txt',
+    'fonts/ibm-plex-sans-OFL.txt', 'fonts/ibm-plex-mono-OFL.txt',
+    ...['latin', 'vietnamese'].flatMap(script => [
+      `fonts/ibm-plex-mono-${script}-400-normal.woff2`,
+      `fonts/ibm-plex-sans-${script}-400-normal.woff2`,
+      `fonts/ibm-plex-sans-${script}-600-normal.woff2`,
+    ]),
+  ];
+  const digest = createHash('sha256');
+  const inputs = files.map(name => {
+    const file = join(root, 'public', name);
+    if (!lstatSync(file).isFile() || realpathSync(file) !== file) {
+      throw new Error('Unexpected static input: ' + name);
+    }
+    const bytes = readFileSync(file);
+    digest.update(name).update('\0').update(bytes);
+    return { name, bytes };
+  });
+  const relative = './.astro/vixie-public-' + digest.digest('hex').slice(0, 20);
+  const stage = join(root, relative);
+  for (const path of [join(root,'.astro'), stage, join(stage,'fonts'), join(stage,'licenses')]) {
+    mkdirSync(path, { recursive: true });
+    if (!lstatSync(path).isDirectory() || realpathSync(path) !== path) {
+      throw new Error('Invalid static staging directory');
+    }
+  }
+  for (const { name, bytes } of inputs) {
+    const file = join(stage, name);
+    if (!existsSync(file)) writeFileSync(file, bytes, { flag: 'wx' });
+    if (!lstatSync(file).isFile() || !readFileSync(file).equals(bytes)) {
+      throw new Error('Unexpected staged file: ' + name);
+    }
+  }
+  const entries = readdirSync(stage, { recursive: true, withFileTypes: true });
+  if (entries.length !== inputs.length + 2 || entries.some(item => item.isSymbolicLink())) {
+    throw new Error('Unexpected content in the static staging directory');
+  }
+  return relative;
+}
+
 // https://astro.build/config
 export default defineConfig({
   site: process.env.VERCEL_URL ? 'https://' + process.env.VERCEL_URL : 'http://localhost:4321',
   output: 'static',
+  publicDir: publicTree(),
   trailingSlash: 'ignore',
   adapter: deployment ? vercel() : undefined,
   i18n: {
