@@ -4,6 +4,11 @@ import type { Platform } from '../components/phase/content'
 const maxBytes = 1_500_000
 const canvas = { android: [1260, 900], windows: [1428, 1020] } as const
 
+type TransferFailure = 'previewUnavailable' | 'previewInvalid' | 'previewIncomplete'
+class PreviewTransferError extends Error {
+  constructor(readonly reason: TransferFailure) { super(reason) }
+}
+
 type Stage = 'idle' | 'requesting' | 'receiving' | 'decoding' | 'ready' |
   'playing' | 'stopped' | 'retryable' | 'unsupported'
 type Entry = { os: Platform; path: string; bytes: number; poster: string; still: string }
@@ -16,6 +21,7 @@ type Attempt = {
   url?: string
   frame?: HTMLImageElement
   effect?: Animation
+  stopSampling?: () => void
 }
 
 // Scene emits only the two allowlisted, measured originals. Pin the local pair
@@ -55,11 +61,16 @@ async function transfer(attempt: Attempt, current: () => boolean,
   const length = headers.get('content-length')
   const encoding = headers.get('content-encoding')?.trim().toLowerCase()
   const known = (!encoding || encoding === 'identity') && length === String(entry.bytes)
-  if (!current() || response.status !== 200 || response.redirected || (response.url && response.url !== url) ||
-      mime !== 'image/webp' || !body || (length && +length > maxBytes)) {
+  if (!current() || response.status !== 200) {
     void body?.cancel().catch(() => {})
-    throw Error('Unavailable preview')
+    throw new PreviewTransferError('previewUnavailable')
   }
+  if (response.redirected || (response.url && response.url !== url) || mime !== 'image/webp' ||
+      (length && +length > maxBytes)) {
+    void body?.cancel().catch(() => {})
+    throw new PreviewTransferError('previewInvalid')
+  }
+  if (!body) throw new PreviewTransferError('previewIncomplete')
   receive(known, 0)
   // Allocate once from bounded catalog metadata. Fetch streams decompressed
   // bytes, so a compressed Content-Length cannot be the progress denominator.
@@ -73,13 +84,13 @@ async function transfer(attempt: Attempt, current: () => boolean,
       if (done) break
       if (value.byteLength > data.length - received) {
         void reader.cancel().catch(() => {})
-        throw Error('Oversized preview')
+        throw new PreviewTransferError('previewInvalid')
       }
       data.set(value, received)
       received += value.byteLength
       if (known) receive(true, received)
     }
-    if (received !== data.length) throw Error('Incomplete preview')
+    if (received !== data.length) throw new PreviewTransferError('previewIncomplete')
     return data
   } finally {
     attempt.reader = undefined
@@ -87,16 +98,49 @@ async function transfer(attempt: Attempt, current: () => boolean,
   }
 }
 
+// One page clock for all actively animated previews. Sample history stays
+// local to each attempt; no timestamp survives a Stop or leaves this page.
+function previewClock() {
+  const samples = new Set<(now: number) => void>()
+  let pending: number | undefined
+  let generation = 0
+
+  function schedule() {
+    if (pending !== undefined || !samples.size) return
+    const turn = ++generation
+    pending = requestAnimationFrame(function measurePreview(now) {
+      if (turn !== generation) return
+      pending = undefined
+      for (const sample of samples) sample(now)
+      schedule()
+    })
+  }
+
+  return (sample: (now: number) => void) => {
+    samples.add(sample)
+    schedule()
+    return () => {
+      samples.delete(sample)
+      if (!samples.size && pending !== undefined) {
+        generation++
+        cancelAnimationFrame(pending)
+        pending = undefined
+      }
+    }
+  }
+}
+
 function contactPair(panel: HTMLElement) {
-  const before = panel.closest('article')?.querySelector<HTMLImageElement>('.contact_before img.wallpaper')
+  const article = panel.closest('article')
+  const before = article?.querySelector<HTMLImageElement>('.contact_before img.wallpaper')
   const scene = before?.closest<HTMLElement>('[data-scene]')
   const after = panel.closest('.moments')?.querySelector<HTMLImageElement>('.contact_after img.wallpaper')
-  if (before && scene && after) return { before, scene, after }
+  if (article && before && scene && after) return { article, before, scene, after }
 }
 
 const playbackKeys = [
   'itemAndroid', 'itemWindows', 'load', 'loading', 'queued', 'cancel', 'preparing',
-  'ready', 'playing', 'play', 'stop', 'reset', 'retry', 'failed', 'decodeFailed', 'unsupported',
+  'ready', 'playing', 'play', 'stop', 'reset', 'retry', 'failed', 'previewUnavailable', 'previewInvalid', 'previewIncomplete', 'decodeFailed', 'unsupported', 'lowDetail',
 ] as const
 type PlaybackKey = typeof playbackKeys[number]
 type PlaybackLabels = Record<PlaybackKey, string>
@@ -126,7 +170,7 @@ function panelControls(panel: HTMLElement) {
   return { button, label, reset, status, output, progress, size }
 }
 
-function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
+function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void, sample: ReturnType<typeof previewClock>) {
   const pair = contactPair(panel)
   const labels = panel.dataset.labels && readLabels(panel.dataset.labels)
   const controls = panelControls(panel)
@@ -134,7 +178,7 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
     panel.hidden = true
     return
   }
-  const { before, scene, after } = pair
+  const { article, before, scene, after } = pair
   const { button, label, reset, status, output, progress, size } = controls
   const catalog = { android: source('android', before, after), windows: source('windows', before, after) }
   const { itemAndroid, itemWindows } = labels
@@ -154,7 +198,45 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
         String(entry.bytes) === after.getAttribute('data-size-' + os)) return entry
   }
 
+  function focusBounds() {
+    const view = window.visualViewport
+    const top = view?.offsetTop ?? 0
+    const dock = document.querySelector('.action-bar.docked')?.getBoundingClientRect().top
+    return { top, bottom: Math.min(top + (view?.height ?? innerHeight), dock ?? innerHeight) }
+  }
+
+  function focusHalo(control: HTMLElement) {
+    const style = getComputedStyle(control)
+    return Math.max(6, (parseFloat(style.outlineWidth) || 0) + (parseFloat(style.outlineOffset) || 0))
+  }
+
+  function retainVisibleFocus() {
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement) || !panel.contains(active) || !active.matches(':focus-visible')) return
+    const before = active.getBoundingClientRect()
+    const inset = focusHalo(active)
+    const viewport = focusBounds()
+    if (before.top < viewport.top + inset - 1 || before.bottom > viewport.bottom - inset + 1) return
+
+    // Only keep an already visible keyboard task in reach after its own
+    // text reflows. Do not scroll a visitor back to a task they left.
+    return () => {
+      const control = document.activeElement
+      if (!(control instanceof HTMLElement) || !panel.contains(control) ||
+          !control.matches(':focus-visible') || !control.getClientRects().length) return
+      const area = focusBounds()
+      const halo = focusHalo(control) + 1
+      const after = control.getBoundingClientRect()
+      if (after.height + 2 * halo > area.bottom - area.top) return
+      const delta = after.bottom > area.bottom - halo
+        ? Math.ceil(after.bottom - area.bottom + halo)
+        : after.top < area.top + halo ? Math.floor(after.top - area.top - halo) : 0
+      if (delta) scrollBy({ top: delta, behavior:'instant' })
+    }
+  }
+
   function show(next: Stage, action: PlaybackKey | '', message?: PlaybackKey) {
+    const align = retainVisibleFocus()
     const focused = panel.contains(document.activeElement)
     stage = next
     panel.dataset.state = stage
@@ -167,11 +249,23 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
     output.value = ''
     if (focused && button.hidden) status.focus({ preventScroll: true })
     else if (focused && reset.hidden && document.activeElement !== button) button.focus({ preventScroll: true })
+    align?.()
+  }
+
+  function stopSampling(attempt: Attempt) {
+    attempt.stopSampling?.()
+    attempt.stopSampling = undefined
   }
 
   function restore(attempt: Attempt) {
-    attempt.effect?.cancel()
-    attempt.effect = undefined
+    stopSampling(attempt)
+    if (attempt.effect) {
+      attempt.effect.onfinish = null
+      attempt.effect.cancel()
+      attempt.effect = undefined
+    }
+    delete article.dataset.previewDetail
+    delete panel.dataset.detail
     attempt.frame?.remove()
     before.removeAttribute('aria-hidden')
   }
@@ -181,15 +275,19 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
     active = undefined
     if (!old) return
     old.waiting?.disconnect()
+    old.waiting = undefined
     old.controller.abort()
     void old.reader?.cancel().catch(() => {})
     restore(old)
     old.frame?.removeAttribute('src')
+    old.frame = undefined
     if (old.url) URL.revokeObjectURL(old.url)
+    old.url = undefined
   }
 
-  function clear(stopped = false) {
+  function clear(stopped = false, reason?: 'lowDetail') {
     release()
+    delete panel.dataset.detail
     const entry = selected()
     panel.hidden = button.disabled = !entry
     if (!entry) {
@@ -199,7 +297,8 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
     item = entry.os === 'android' ? itemAndroid : itemWindows
     size.textContent = format.format(entry.bytes / 1e6) + ' MB'
     progress.setAttribute('aria-label', copy('loading'))
-    show(stopped ? 'stopped' : 'idle', 'load')
+    if (reason) panel.dataset.detail = 'still'
+    show(stopped ? 'stopped' : 'idle', 'load', reason)
   }
 
   function current(attempt: Attempt) {
@@ -223,6 +322,7 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
     if (!current(attempt)) return
     if (posterReady(attempt.entry)) {
       attempt.waiting?.disconnect()
+      attempt.waiting = undefined
       show('ready', 'play', 'ready')
     } else if (scene.dataset.pending === attempt.entry.os) {
       // The platform choice is immediate, but the old scene can remain on
@@ -237,6 +337,7 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
   }
 
   async function load(entry: Entry) {
+    delete panel.dataset.detail
     if (typeof fetch !== 'function' || typeof ReadableStream !== 'function' ||
         typeof AbortController !== 'function' || typeof URL.createObjectURL !== 'function' ||
         typeof before.decode !== 'function' || (!motion.matches && typeof before.animate !== 'function')) {
@@ -250,11 +351,13 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
       const data = await transfer(attempt, () => current(attempt), (known, received) => {
         if (stage !== 'receiving') show('receiving', 'cancel', known ? 'loading' : 'queued')
         if (!known) return
+        const align = progress.hidden ? retainVisibleFocus() : undefined
         if (!received) progress.max = entry.bytes
         progress.value = received
         progress.hidden = false
         const percent = Math.floor(100 * received / entry.bytes) + '%'
         if (output.value !== percent) output.value = percent
+        align?.()
       })
       if (!data || !current(attempt)) return
       show('decoding', 'cancel', 'preparing')
@@ -270,10 +373,40 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
       const [width, height] = canvas[entry.os]
       if (frame.naturalWidth !== width || frame.naturalHeight !== height) throw Error('Invalid preview size')
       prepare(attempt)
-    } catch {
+    } catch (error) {
       if (!current(attempt)) return
       release()
-      show('retryable', 'retry', stage === 'decoding' ? 'decodeFailed' : 'failed')
+      show('retryable', 'retry', stage === 'decoding' ? 'decodeFailed' :
+        error instanceof PreviewTransferError ? error.reason : 'failed')
+    }
+  }
+
+  function assessWhileAnimating(attempt: Attempt, effect: Animation) {
+    let last: number | undefined
+    let slow = 0
+    attempt.stopSampling = sample(now => {
+      if (!current(attempt) || attempt.effect !== effect) return
+      if (effect.playState === 'finished' || effect.playState === 'idle') {
+        stopSampling(attempt)
+        return
+      }
+      slow = last !== undefined && now - last > 32 ? slow + 1 : 0
+      last = now
+      if (slow < 3) return
+      slow = 0
+      // One downgrade per consecutive window. Fast frames do not upgrade
+      // the active preview, and the final fallback never fetches another asset.
+      if (panel.dataset.detail === 'full') {
+        panel.dataset.detail = article.dataset.previewDetail = 'limited'
+      } else {
+        clear(true, 'lowDetail')
+      }
+    })
+    effect.onfinish = () => {
+      if (attempt.effect === effect) {
+        effect.onfinish = null
+        stopSampling(attempt)
+      }
     }
   }
 
@@ -296,7 +429,9 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
         return
       }
     }
+    panel.dataset.detail = 'full'
     show('playing', 'stop', 'playing')
+    if (attempt.effect) assessWhileAnimating(attempt, attempt.effect)
   }
 
   button.onclick = () => {
@@ -323,7 +458,8 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void) {
 }
 
 export function playback(settle: (img: HTMLImageElement) => void) {
+  const sample = previewClock()
   const resets = Array.from(document.querySelectorAll<HTMLElement>('.moments .playback[data-item]'),
-    panel => mount(panel, settle))
+    panel => mount(panel, settle, sample))
   return () => { for (const reset of resets) reset?.() }
 }

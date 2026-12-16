@@ -1,6 +1,12 @@
 /* The reaction shares the original wallpaper crop and stacking context.
    Only the registered pose can change, never the hit area or launcher. */
 #companion_response .art .reaction { pointer-events:none; }
+/* Tone down only the preview's optional compositing work, not its legibility
+   or the actual wallpaper frame. The focus outline stays on the original. */
+#companion_response .moment[data-preview-detail="limited"] .scene .launcher :is(span, img) {
+  filter:none;
+  box-shadow:none;
+}
 
 /* Both localized captions take part in sizing. Only the one matching the
    composited frame is visible or exposed to assistive technology. */
@@ -38,7 +44,7 @@
 }
 .playback:is([data-state="requesting"],[data-state="receiving"],[data-state="decoding"]) [data-stage] {
   /* Keep Stop in place as the two-part stage gives way to a known total. */
-  min-block-size:calc(2lh + var(--space-4) + var(--space-1));
+  min-block-size:calc(2lh + var(--space-4) + var(--space-1) + var(--space-2));
   align-content:end;
 }
 .playback[data-state="decoding"] [data-stage] { border-color:var(--color-text-muted); }
@@ -50,6 +56,7 @@
   inline-size:100%;
   min-inline-size:0;
   block-size:var(--space-1);
+  margin-block-end:var(--space-2);
   accent-color:var(--color-accent);
 }
 @media (forced-colors:none) {

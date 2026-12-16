@@ -63,7 +63,7 @@ export function copy(lang: Locale) {
 export function playbackLabels(lang: Locale) {
   const t = useTranslations(lang)
   const keys = ['itemAndroid', 'itemWindows', 'load', 'loading', 'queued', 'cancel',
-    'preparing', 'ready', 'playing', 'play', 'stop', 'reset', 'retryItem', 'failed', 'decodeFailed', 'unsupported'] as const
+    'preparing', 'ready', 'playing', 'lowDetail', 'play', 'stop', 'reset', 'retryItem', 'failed', 'previewUnavailable', 'previewInvalid', 'previewIncomplete', 'decodeFailed', 'unsupported'] as const
   return Object.fromEntries(keys.map(key => [key === 'retryItem' ? 'retry' : key, t(`phase.${key}`, { item: '{item}' })]))
 }
 
