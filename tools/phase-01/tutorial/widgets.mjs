@@ -204,7 +204,9 @@ export function mountStudy() {
   const app = get('app');
   const compact = matchMedia('(max-width: 720px)');
   const wide = matchMedia('(min-width: 900px)');
-  let locale = 'en';
+  const params = new URLSearchParams(location.search);
+  const platform = params.get('from') === 'windows' ? 'windows' : 'android';
+  let locale = params.get('lang') === 'vi' ? 'vi' : 'en';
   let screen = 'library';
   let note = '';
   let origin = wallpaper;
@@ -218,6 +220,9 @@ export function mountStudy() {
     get('language').textContent = locale === 'en' ? 'Tiếng Việt' : 'English';
     get('language').lang = locale === 'en' ? 'vi' : 'en';
     get('restart').textContent = msg.restart;
+    const back = get('study-return');
+    back.textContent = msg.returnToStoryboard;
+    back.href = '/?player&platform=' + platform + '&lang=' + locale;
     const key = cueKey(app.dataset.branch, screen);
     get('cue').textContent = msg[key];
     get('caption').textContent = msg[note || key + 'Text'];
@@ -277,6 +282,7 @@ export function mountStudy() {
   });
   get('language').addEventListener('click', () => {
     locale = locale === 'en' ? 'vi' : 'en';
+    history.replaceState(null,'','/?lang=' + locale + '&from=' + platform + location.hash);
     annotate();
   });
   get('restart').addEventListener('click', () => show('library'));

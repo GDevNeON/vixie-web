@@ -31,7 +31,8 @@ for (const face of ['sans', 'mono']) {
 function allowedPath(raw) {
   if (files.has(raw)) return raw;
   const match = /^(\/|\/index\.html)\?player(?:&platform=(?:android|windows))?(?:&lang=(?:en|vi))?(?:&aspect=(?:portrait|landscape))?(?:&render=1)?$/.exec(raw);
-  return match?.[1];
+  const tracer = /^(\/|\/index\.html)\?lang=(?:en|vi)&from=(?:android|windows)$/.exec(raw);
+  return match?.[1] ?? tracer?.[1];
 }
 
 // No generic directory server, project artifact tree, remote requests or catch-all fallback.
@@ -294,7 +295,7 @@ async function checkLibrary(page, origin) {
   }
   await page.setViewportSize({width:390, height:844});
   await page.emulateMedia({colorScheme:'light'});
-  await page.goto(origin + '/#character');
+  await page.goto(origin + '/?lang=vi&from=android#character');
   await state('library');
   for (const locale of ['vi', 'en']) {
     const [first] = shots('character', locale);
@@ -409,7 +410,13 @@ async function checkPilot(context, origin) {
   await page.evaluate(() => window.tutorial.ready);
   assert.equal(await page.locator('#pilot-play').isDisabled(),true);
   assert.equal(await page.locator('#pilot-cards li').count(),5);
-  assert.ok(await page.locator('#pilot-links a[href="/#character"]').isVisible());
+  assert.ok(await page.locator('#pilot-links a[href="/?lang=vi&from=android#character"]').isVisible());
+  assert.equal(await page.locator('#pilot-replay').textContent(),pilotCopy.vi.restart);
+  await page.locator('#pilot-cards button[value="345"]').press('Enter');
+  await page.locator('#pilot-next').press('Enter');
+  assert.equal(await page.locator('#capture').getAttribute('data-frame'),'414');
+  assert.ok(await page.locator('#pilot-next').isDisabled());
+  assert.ok(await page.locator('#pilot-seek').evaluate(slider => document.activeElement === slider));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
   for (const [selector,key,frame] of [
     ['#pilot-seek','End',464],['#pilot-replay','Enter',0],['#pilot-next','Enter',75],
@@ -425,8 +432,9 @@ async function checkPilot(context, origin) {
   }), 'Storyboard choice brings preview into view and places focus there');
   await page.screenshot({path:resolve(root,'test-results/phase-01/tutorial/player-390-vi-storyboard-jump.png')});
   await page.locator('#pilot-return').press('Enter');
-  assert.ok(await page.locator('#pilot-next').evaluate(button => document.activeElement === button));
+  assert.ok(await page.locator('#pilot-seek').evaluate(slider => document.activeElement === slider));
   await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.waitForFunction(label => document.getElementById('pilot-replay').textContent === label,pilotCopy.vi.replay);
   await page.locator('#pilot-play').press('Enter');
   await page.waitForFunction(() => window.tutorial.frame>213);
   await page.locator('#pilot-play').press('Enter');
@@ -472,6 +480,90 @@ async function checkPilot(context, origin) {
     }
     await page.screenshot({path:resolve(directory,'player-390-vi-inspect-'+platform+'.png')});
   }
+  await checkReciprocalLinks(page,origin);
+  await page.close();
+  await checkStaticFallback(context,origin);
+}
+
+async function checkReciprocalLinks(page,origin) {
+  for (const [platform,locale,character] of [
+    ['android','en',false], ['android','vi',true], ['windows','vi',false], ['windows','en',true],
+  ]) {
+    const pilotURL = '/?player&platform=' + platform + '&lang=';
+    const tracerURL = lang => '/?lang=' + lang + '&from=' + platform + (character ? '#character' : '');
+    const otherLocale = locale === 'vi' ? 'en' : 'vi';
+    await page.goto(origin + pilotURL + locale);
+    await page.evaluate(() => window.tutorial.ready);
+    const forward = page.locator('#pilot-links').getByRole('link',{name:pilotCopy[locale][character ? 'companion' : 'tracer'],exact:true});
+    assert.equal(await forward.getAttribute('href'),tracerURL(locale));
+    await forward.press('Enter');
+    await page.waitForURL(origin + tracerURL(locale));
+    await page.locator('#app[data-branch="' + (character ? 'character' : 'wallpaper') + '"]').waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'),locale);
+    assert.equal(await page.locator('#notice').textContent(),copy[locale].notice);
+    const back = page.locator('#study-return');
+    assert.equal(await back.textContent(),copy[locale].returnToStoryboard);
+    assert.equal(await back.getAttribute('href'),pilotURL + locale);
+    if (character) {
+      await page.locator('[data-target="select-character"]').press('Enter');
+      await page.locator('#app[data-screen="companion"]').waitFor();
+    }
+    await page.locator('#language').press('Enter');
+    await page.waitForURL(origin + tracerURL(otherLocale));
+    assert.equal(await page.locator('html').getAttribute('lang'),otherLocale);
+    assert.equal(await back.textContent(),copy[otherLocale].returnToStoryboard);
+    await back.press('Enter');
+    await page.waitForURL(origin + pilotURL + otherLocale);
+    await page.evaluate(() => window.tutorial.ready);
+    assert.equal(await page.locator('#capture').getAttribute('data-platform'),platform);
+    assert.equal(await page.locator('html').getAttribute('lang'),otherLocale);
+  }
+}
+
+async function checkStaticFallback(context,origin) {
+  const page = await context.newPage();
+  await page.setViewportSize({width:390,height:844});
+  let fault = 'request';
+  const failedTimeline = 'intentional local timeline init failure';
+  await page.route(origin + '/gsap.js',route => fault === 'request' ? route.abort('failed') : route.fulfill({
+    status:200,
+    contentType:'text/javascript',
+    body:'window.gsap={timeline(){window.timelineTestEntered=true;throw new Error(' + JSON.stringify(failedTimeline) + ')}};',
+  }));
+  async function assertFallback(locale) {
+    const url = '/?player&platform=windows&lang=' + locale;
+    await page.goto(origin + url);
+    assert.equal(await page.evaluate(() => window.tutorial.ready),false);
+    assert.equal(await page.locator('html').getAttribute('lang'),locale);
+    assert.equal(await page.locator('#pilot-hint').textContent(),
+      pilotCopy[locale].simulation + ' · ' + pilotCopy[locale].motionUnavailable);
+    assert.ok(await page.locator('#pilot-controls').isHidden());
+    assert.ok(await page.locator('#pilot-preview').isHidden());
+    assert.ok(await page.locator('#pilot-board').isVisible());
+    assert.equal(await page.locator('#pilot-cards li').count(),5);
+    assert.equal(await page.locator('#pilot-cards button').count(),0);
+    assert.equal(await page.locator('#pilot-cards li').last().locator('p').textContent(),pilotCopy[locale].windows[1]);
+    assert.equal(await page.locator('#pilot-links').getByRole('link',{name:pilotCopy[locale].retry,exact:true}).getAttribute('href'),url);
+    const route = '/?lang=' + locale + '&from=windows';
+    assert.equal(await page.locator('#pilot-links').getByRole('link',{name:pilotCopy[locale].tracer,exact:true}).getAttribute('href'),route);
+    assert.equal(await page.locator('#pilot-links').getByRole('link',{name:pilotCopy[locale].companion,exact:true}).getAttribute('href'),route + '#character');
+    assert.equal(await page.evaluate(() => typeof window.tutorial.seek),'undefined');
+  }
+  for (const locale of ['en','vi']) await assertFallback(locale);
+  fault = 'timeline';
+  for (const locale of ['en','vi']) {
+    await assertFallback(locale);
+    assert.equal(await page.evaluate(() => window.timelineTestEntered),true);
+  }
+  await page.goto(origin + '/?player&platform=windows&lang=en&render=1');
+  const error = await page.evaluate(() => window.tutorial.ready.then(
+    () => null, failure => failure.message,
+  ));
+  assert.equal(error,failedTimeline);
+  assert.ok(await page.locator('#capture').isHidden());
+  assert.ok(await page.locator('#pilot-board').isHidden());
+  assert.equal(await page.evaluate(() => typeof window.tutorial.seek),'undefined');
+  console.log('Localized static fallback works for request and post-load init failures; render fails closed.');
   await page.close();
 }
 
@@ -508,7 +600,11 @@ export async function verifyLibrary({all = false} = {}) {
         bad[4].nextState = 'activated';
         assert.throws(() => validatePilot(bad),/nextState/);
       }
-      for (const path of ['/?player&platform=ios','/gsap.js?unauthorized','/?player&lang=ru','/?player&render=1&extra=1']) {
+      for (const path of [
+        '/?player&platform=ios','/gsap.js?unauthorized','/?player&lang=ru','/?player&render=1&extra=1',
+        '/?lang=ru&from=android','/?lang=vi&from=ios','/?lang=vi&from=windows&profile=demo',
+        '/?lang=vi&lang=en&from=android','/?lang=en&from=https://example.invalid','/?player&platform=android&lang=vi&profile=demo',
+      ]) {
         const res = await fetch(server.origin+path);
         assert.equal(res.status,404);
         await res.text();

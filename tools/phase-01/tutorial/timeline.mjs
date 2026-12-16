@@ -12,14 +12,13 @@ function loadLocalGsap() {
   return new Promise((resolve,reject) => {
     const script = document.createElement('script');
     script.src = './gsap.js';
-    script.onload = () => resolve(window.gsap);
+    script.onload = () => window.gsap ? resolve(window.gsap) : reject(Error('Local GSAP did not initialize'));
     script.onerror = () => reject(Error('Local GSAP is unavailable'));
     document.head.append(script);
   });
 }
 
 async function mountPilot() {
-  const gsap = await loadLocalGsap();
   const platform = params.get('platform') ?? 'android';
   const locale = params.get('lang') ?? 'en';
   const aspect = params.get('aspect') ?? (platform === 'android' ? 'portrait' : 'landscape');
@@ -39,7 +38,6 @@ async function mountPilot() {
   const plane = byId('pilot-plane');
   const preview = byId('pilot-preview');
   const inspection = byId('pilot-inspect');
-  let inspecting = false;
   const platformName = platform === 'android' ? 'Android' : 'Windows';
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   document.documentElement.lang = locale;
@@ -52,7 +50,7 @@ async function mountPilot() {
   returnToControls.textContent = text.returnToControls;
   returnToControls.hidden = render;
   returnToControls.addEventListener('click',() => {
-    byId('pilot-next').focus({preventScroll:true});
+    byId('pilot-seek').focus({preventScroll:true});
     byId('pilot-controls').scrollIntoView({block:'start',behavior:'instant'});
   });
   byId('pilot-variants').setAttribute('aria-label', text.variant);
@@ -66,6 +64,81 @@ async function mountPilot() {
   byId('pilot-board-title').textContent = text.transcript;
   byId('pilot-crop-note').textContent = text.cropNote;
   byId('pilot-frame').textContent = text.frame;
+  const link = (id, href, label, current = false) => {
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.textContent = label;
+    if (current) anchor.setAttribute('aria-current','page');
+    byId(id).append(anchor);
+  };
+  for (const p of ['android','windows']) {
+    for (const l of ['vi','en']) {
+      link('pilot-variants','/?player&platform=' + p + '&lang=' + l,
+        (p === 'android' ? 'Android' : 'Windows') + ' · ' + l.toUpperCase(), p === platform && l === locale);
+    }
+  }
+  const tracer = '/?lang=' + locale + '&from=' + platform;
+  link('pilot-links',tracer,text.tracer);
+  link('pilot-links',tracer + '#character',text.companion);
+
+  function storyboard(selectScene) {
+    const board = byId('pilot-cards');
+    board.replaceChildren();
+    for (const shot of sheet) {
+      const [instruction, caption] = text[shot.cueKey];
+      const li = document.createElement('li');
+      const heading = document.createElement(selectScene ? 'button' : 'strong');
+      heading.textContent = instruction;
+      if (selectScene && heading instanceof HTMLButtonElement) {
+        heading.type = 'button';
+        heading.value = shot.startFrame;
+        heading.addEventListener('click',() => selectScene(shot.startFrame));
+      }
+      const description = document.createElement('p');
+      description.textContent = caption;
+      const evidence = document.createElement('small');
+      evidence.textContent = text.source + ': ' + shot.sourceWidget + ' · f' + frameCode(shot.startFrame) + '–' + frameCode(shot.endFrame-1);
+      li.append(heading,description,evidence);
+      board.append(li);
+    }
+  }
+  if (render) {
+    for (const id of ['pilot-tools','pilot-board']) byId(id).hidden = true;
+  } else {
+    storyboard();
+    for (const id of ['pilot-controls','pilot-preview']) byId(id).hidden = true;
+  }
+  try {
+    const gsap = await loadLocalGsap();
+    if (!render) {
+      // The stage must participate in layout while its local fonts and targets are measured.
+      preview.hidden = false;
+    }
+    const player = await initPlayback({
+      gsap, platform, aspect, render, sheet, text, width, height, appW, appH,
+      viewX, viewY, viewW, viewH, copyBox, pilot, capture, viewport, plane,
+      preview, inspection, reduce, storyboard,
+    });
+    if (!render) byId('pilot-controls').hidden = false;
+    return player;
+  } catch (error) {
+    preview.hidden = true;
+    if (render) throw error;
+    byId('pilot-controls').hidden = true;
+    byId('pilot-hint').textContent = text.simulation + ' · ' + text.motionUnavailable;
+    byId('pilot-status').textContent = '';
+    storyboard();
+    link('pilot-links',location.pathname + location.search,text.retry);
+    return null;
+  }
+}
+
+async function initPlayback({
+  gsap, platform, aspect, render, sheet, text, width, height, appW, appH,
+  viewX, viewY, viewW, viewH, copyBox, pilot, capture, viewport, plane,
+  preview, inspection, reduce, storyboard,
+}) {
+  let inspecting = false;
   css(capture, {width:px(width), height:px(height), colorScheme:'light'});
   css(plane, {left:px(viewX), top:px(viewY), width:px(viewW), height:px(viewH)});
   css(capture.querySelector('.proof-copy'), copyBox);
@@ -73,7 +146,6 @@ async function mountPilot() {
   capture.dataset.aspect = aspect;
   if (render) {
     capture.dataset.render = '';
-    for (const id of ['pilot-tools','pilot-board']) byId(id).hidden = true;
   }
   const contain = Math.min(viewW / appW, viewH / appH);
   const deviceLeft = (viewW - appW * contain) / 2;
@@ -96,7 +168,6 @@ async function mountPilot() {
     capture.style.transform = 'scale(' + scale + ')';
   }
   fit();
-  if (!render) new ResizeObserver(fit).observe(pilot);
 
   // Build each state once, measure in app logical pixels after local fonts settle.
   const scenes = new Map();
@@ -253,6 +324,10 @@ async function mountPilot() {
         else button.removeAttribute('aria-current');
       }
     }
+    const next = byId('pilot-next');
+    const handoff = cue.nextState === null && document.activeElement === next;
+    next.disabled = cue.nextState === null;
+    if (handoff) range.focus({preventScroll:true});
     range.value = frame;
     range.setAttribute('aria-valuetext', text.frame + ' ' + frame + ' / 464');
     byId('pilot-count').textContent = frameCode(frame) + ' / 464';
@@ -317,64 +392,40 @@ async function mountPilot() {
   }
   label('pilot-play',text.play,() => paused ? play() : halt());
   label('pilot-replay',text.replay,() => { jump(0); play(); });
-  label('pilot-next',text.next,() => jump(sheet.find(shot => shot.startFrame > frame)?.startFrame ?? endFrame-1));
+  label('pilot-next',text.next,() => {
+    const next = sheet.find(shot => shot.id === current.nextState);
+    if (next) jump(next.startFrame);
+  });
   range.addEventListener('input',() => jump(Number(range.value)));
-  for (const shot of sheet) {
-    const [instruction, caption] = text[shot.cueKey];
-    const li = document.createElement('li');
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.value = shot.startFrame;
-    button.textContent = instruction;
-    button.addEventListener('click',() => {
-      jump(shot.startFrame);
-      viewport.focus({preventScroll:true});
-      (inspecting ? preview : viewport).scrollIntoView({block:'start',behavior:'instant'});
-    });
-    const description = document.createElement('p');
-    description.textContent = caption;
-    const evidence = document.createElement('small');
-    evidence.textContent = text.source + ': ' + shot.sourceWidget + ' · f' + frameCode(shot.startFrame) + '–' + frameCode(shot.endFrame-1);
-    li.append(button,description,evidence);
-    byId('pilot-cards').append(li);
-  }
-  const link = (id, href, label, current = false) => {
-    const anchor = document.createElement('a');
-    anchor.href = href;
-    anchor.textContent = label;
-    if (current) anchor.setAttribute('aria-current','page');
-    byId(id).append(anchor);
-  };
-  for (const p of ['android','windows']) {
-    for (const l of ['vi','en']) {
-      link('pilot-variants','/?player&platform=' + p + '&lang=' + l,
-        (p === 'android' ? 'Android' : 'Windows') + ' · ' + l.toUpperCase(), p === platform && l === locale);
-    }
-  }
-  link('pilot-links','/',text.tracer);
-  link('pilot-links','/#character',text.companion);
+  if (!render) storyboard(startFrame => {
+    jump(startFrame);
+    viewport.focus({preventScroll:true});
+    (inspecting ? preview : viewport).scrollIntoView({block:'start',behavior:'instant'});
+  });
   const motionMode = () => {
     playButton.disabled = reduce.matches;
+    byId('pilot-replay').textContent = reduce.matches ? text.restart : text.replay;
     byId('pilot-hint').textContent = [text.inert, reduce.matches && text.static].filter(Boolean).join(' ');
     if (reduce.matches) halt();
   };
-  reduce.addEventListener('change',motionMode);
   motionMode();
   seek(0);
+  if (!render) {
+    new ResizeObserver(fit).observe(pilot);
+    reduce.addEventListener('change',motionMode);
+  }
   return {seek, sheet, get frame() { return frame; }};
 }
 if (params.has('player')) {
   const api = {};
   window.tutorial = api;
   api.ready = mountPilot().then(player => {
+    if (!player) return false;
     api.seek = player.seek;
     api.sheet = player.sheet;
     Object.defineProperty(api,'frame',{get:() => player.frame});
     return true;
   });
-  api.ready.catch(error => {
-    byId('pilot').hidden = false;
-    byId('pilot-tools').hidden = false;
-    byId('pilot-hint').textContent = (params.get('lang') === 'vi' ? 'Không mở được bản mô phỏng. ' : 'Unable to open the private preview. ') + error.message;
-  });
+  // A render caller still observes rejection through ready. Never draw a substitute frame.
+  api.ready.catch(() => {});
 }
