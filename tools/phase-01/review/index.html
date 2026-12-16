@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>VixieAI | Private layout review</title>
+  <meta name="description" content="Compare VixieAI Home at phone and desktop widths. Local studies only.">
+  <link rel="stylesheet" href="/board.css">
+  <script type="module" src="/board.mjs"></script>
+</head>
+<body>
+  <main id="review">
+    <header class="tools">
+      <h1>VixieAI <span>Private review</span></h1>
+      <form id="controls">
+        <label>Study
+          <select name="study">
+            <option value="A-wide">A · Separate / wide</option>
+            <option value="A-close">A · Separate / close</option>
+            <option value="B-wide">B · Continuous / wide</option>
+            <option value="B-close">B · Continuous / close</option>
+            <option value="sketch">Sketch · 8894129</option>
+            <option value="history">Old site · aec4c95</option>
+            <option value="all">Compare all</option>
+          </select>
+        </label>
+        <label>Width
+          <select name="width">
+            <option value="390">390 px</option>
+            <option value="1440">1440 px</option>
+            <option value="both">Both widths</option>
+          </select>
+        </label>
+        <label>Language
+          <select name="locale"><option value="vi">Tiếng Việt</option><option value="en">English</option></select>
+        </label>
+        <label>Theme
+          <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select>
+        </label>
+        <label>Device
+          <select name="os"><option value="auto">By width</option><option value="android">Android</option><option value="windows">Windows</option></select>
+        </label>
+        <label>Motion
+          <select name="motion"><option value="still">Still</option><option value="on">Feedback</option></select>
+        </label>
+        <label><input type="checkbox" name="guides">Safe zones</label>
+        <label><input type="checkbox" name="missing">Missing art</label>
+        <label><input type="checkbox" name="stress">B10 title</label>
+        <button type="reset">Reset</button>
+      </form>
+    </header>
+    <p class="scope">G02 · Home. Compare the hand, eyes, lighthouse and launcher. Choosing a device updates all proposals. References stay as captured.</p>
+    <p id="readout" role="status"></p>
+    <div id="studies"></div>
+    <noscript>Enable JavaScript for the local comparison. Original sketches:
+      <a href="/vi-home-390-opening.png">Phone</a>
+      <a href="/vi-home-1440-opening.png">Desktop</a>.
+    </noscript>
+  </main>
+  <template id="home">
+    <header class="mast">
+      <a href="#wallpaper_intro" data-name="home"><img src="/wordmark.svg" alt=""></a>
+      <nav>
+        <a href="#companion_response" data-copy="response"></a>
+        <a href="#device_comparison" data-copy="compare"></a>
+        <a href="#wallpaper_setup" data-copy="setupShort"></a>
+      </nav>
+      <button class="switch-language"></button>
+      <details>
+        <summary id="menu-label"></summary>
+        <nav>
+          <a href="#companion_response" data-copy="response"></a>
+          <a href="#device_comparison" data-copy="compare"></a>
+          <a href="#wallpaper_setup" data-copy="setupShort"></a>
+          <a href="#cost_and_download" data-copy="download"></a>
+        </nav>
+      </details>
+    </header>
+    <main>
+      <section id="wallpaper_intro" class="opening" tabindex="-1">
+        <div class="message">
+          <h1></h1>
+          <p data-copy="intro"></p>
+          <fieldset>
+            <legend class="sr" data-copy="platform"></legend>
+            <label><input name="device" type="radio" value="android">Android</label>
+            <label><input name="device" type="radio" value="windows">Windows</label>
+          </fieldset>
+          <div class="actions">
+            <a class="primary" href="#cost_and_download" aria-describedby="release" data-copy="download"></a>
+            <a href="#device_comparison" data-copy="compare"></a>
+          </div>
+          <p id="release" class="note" role="status" data-copy="pending"></p>
+        </div>
+        <figure>
+          <figcaption class="note" data-copy="simulation"></figcaption>
+          <div class="art">
+            <img class="wallpaper" alt="">
+            <div class="launcher" aria-hidden="true"></div>
+            <div class="register" aria-hidden="true"></div>
+            <div class="bounds" aria-hidden="true"></div>
+            <div class="absent" hidden>
+              <strong data-copy="imageError"></strong>
+              <p data-copy="dozing"></p>
+              <div class="fallback-actions">
+                <a href="#companion_response" data-copy="example"></a>
+                <a href="#wallpaper_setup" data-copy="setupLink"></a>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </section>
+      <section id="companion_response" tabindex="-1">
+        <h2 data-copy="response"></h2>
+        <div class="pair">
+          <figure class="response-still">
+            <figcaption><h3 data-copy="before"></h3><p data-copy="sleep"></p></figcaption>
+            <img data-still="contact_before" loading="lazy" width="840" height="600" alt="">
+          </figure>
+          <figure class="response-still">
+            <figcaption><h3 id="gesture"></h3><p id="reaction"></p></figcaption>
+            <img data-still="contact_after" loading="lazy" width="840" height="600" alt="">
+          </figure>
+        </div>
+        <figure class="response-still quiet">
+          <figcaption><h3 data-copy="quiet"></h3><p data-copy="rest"></p></figcaption>
+          <img data-still="quiet_workspace" loading="lazy" width="840" height="600" alt="">
+        </figure>
+      </section>
+      <section id="device_comparison" tabindex="-1">
+        <h2 data-copy="compare"></h2>
+        <div class="pair">
+          <div><h3>Android</h3><p data-copy="androidHint"></p></div>
+          <div><h3>Windows</h3><p data-copy="windowsHint"></p></div>
+        </div>
+        <a href="#wallpaper_setup" data-copy="setupLink"></a>
+      </section>
+      <section id="wallpaper_setup" tabindex="-1">
+        <h2 data-copy="setupShort"></h2>
+        <p data-copy="guideWait"></p>
+        <a href="#cost_and_download" data-copy="download"></a>
+      </section>
+      <section id="cost_and_download" tabindex="-1">
+        <h2 data-copy="price"></h2>
+        <p id="closing-status" data-copy="unverified"></p>
+        <a class="closing-download" href="/status" data-copy="download" aria-describedby="closing-status"></a>
+      </section>
+    </main>
+  </template>
+  <template id="download">
+    <main class="status-page">
+      <p class="note" id="local-status"></p>
+      <h1 data-copy="downloadTitle"></h1>
+      <h2 id="status-os"></h2>
+      <p role="status" data-copy="pending"></p>
+      <details><summary data-copy="noDownload"></summary><p data-copy="noDownloadBody"></p></details>
+      <a id="back-to-study" data-copy="back"></a>
+      <a id="recovery-guide" data-copy="setupLink"></a>
+    </main>
+  </template>
+  <template id="history">
+    <!-- Static hierarchy from aec4c95:src/components/cinematic-world/markup/home/hero.html. -->
+    <main class="history">
+      <div>
+        <p>An AI companion. A living wallpaper.</p>
+        <h1>A little life. <br>On your <br><em>screen.</em></h1>
+        <p>A familiar face. A conversation that flows.<br>Meet the companion that makes your everyday screen feel a little more yours.</p>
+        <p><strong>Find your companion</strong> · Explore → Download</p>
+        <p>Say hello · Demo</p>
+      </div>
+      <div class="old-art">
+        <p>Portrait unavailable. No model or runtime loaded.</p>
+        <p>Say hello</p>
+        <p>Your little corner of the day<br>“Hey. How was your day?”</p>
+      </div>
+      <footer>Made for Android &amp; Windows · Scroll to meet your companion · Touch · Talk · Feel</footer>
+    </main>
+  </template>
+</body>
+</html>
