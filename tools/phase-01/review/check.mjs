@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, fork } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile, mkdir, realpath, writeFile, rename } from 'node:fs/promises';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { extname, join, relative, isAbsolute } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import sharp from 'sharp';
 import { icons } from '@iconify-json/fluent-color';
 import { icons as lucide } from '@iconify-json/lucide';
@@ -21,7 +23,9 @@ const studies = ['A-wide','A-close','B-wide','B-close'];
 const labels = ['wallpaper_intro','companion_response','device_comparison','wallpaper_setup','cost_and_download'];
 const revision = execFileSync('git', ['rev-parse','--short','HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 
-async function snapshot() {
+const ownerTemplate = Buffer.from('<!-- phase-01-owner-template -->');
+
+async function snapshot(owner) {
   const map = new Map();
   const base = await realpath(root);
   async function local(route, file) {
@@ -31,6 +35,15 @@ async function snapshot() {
     map.set(route, await readFile(path));
   }
   for (const file of ['index.html','board.css','board.mjs','groups.mjs']) await local('/' + file,'tools/phase-01/review/' + file);
+  const index = map.get('/index.html');
+  const split = index.indexOf(ownerTemplate);
+  assert(split>=0 && index.lastIndexOf(ownerTemplate)===split,'Expected one private owner template');
+  const normal = index.subarray(0,split).toString('utf8').replace(/\r\n?/g,'\n');
+  assert(normal.endsWith('</html>\n'),'Malformed standard board document');
+  map.set('/index.html',Buffer.from(normal.slice(0,-1)+'\r\n'));
+  // The normal Board gets its original bytes, even on the owner-mode server.
+  const view = owner ? withOwnerView(index.subarray(split+ownerTemplate.length).toString('utf8')
+    .replace(/\r\n?/g,'\n').trimStart(),owner.tutorial,owner.report) : null;
   for (const lang of ['latin','vietnamese']) for (const weight of [400,600]) {
     const face = lang + '-' + weight;
     await local('/' + face + '.woff2','node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-' + face + '-normal.woff2');
@@ -90,20 +103,33 @@ async function snapshot() {
   }
   const data = { revision, available, en, vi };
   map.set('/fixture.mjs', 'export const {revision,available,en,vi} = ' + JSON.stringify(data) + ';');
-  return map;
+  return {files:map,view};
 }
 
-async function listen() {
-  const files = await snapshot();
+async function listen(owner) {
+  const {files,view} = await snapshot(owner);
+  const toPath = raw => {
+    const cell = /^\/\?cell=(A-wide|A-close|B-wide|B-close|sketch|history)&width=(390|1440)$/.test(raw);
+    const status = /^\/status\?cell=(A-wide|A-close|B-wide|B-close)&width=(390|1440)&locale=(vi|en)&os=(android|windows)&theme=(light|dark)$/.test(raw);
+    const matrix = /^\/\?group=(G01|G0[3-9]|G10)&kind=(proposal|sketch|history)&width=(390|1440)$/.test(raw);
+    return raw === '/' || cell || status || matrix ? '/index.html' : raw;
+  };
   const server = createServer((req, res) => {
     const deny = status => { res.writeHead(status); res.end(); };
     if (!['GET','HEAD'].includes(req.method)) return deny(405);
     if (req.headers.host !== '127.0.0.1:' + server.address().port) return deny(403);
-    const raw = req.url;
-    const cell = /^\/\?cell=(A-wide|A-close|B-wide|B-close|sketch|history)&width=(390|1440)$/.test(raw);
-    const status = /^\/status\?cell=(A-wide|A-close|B-wide|B-close)&width=(390|1440)&locale=(vi|en)&os=(android|windows)&theme=(light|dark)$/.test(raw);
-    const matrix = /^\/\?group=(G01|G0[3-9]|G10)&kind=(proposal|sketch|history)&width=(390|1440)$/.test(raw);
-    const path = raw === '/' || cell || status || matrix ? '/index.html' : raw;
+    if (view && req.url === '/owner/') {
+      res.writeHead(200,{
+        'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+        'Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer',
+        'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
+        'Content-Security-Policy':"default-src 'none'; style-src 'sha256-"+view.styleHash+
+          "'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      });
+      res.end(req.method==='HEAD'?undefined:view.html);
+      return;
+    }
+    const path = toPath(req.url);
     if (!files.has(path)) return deny(404);
     res.writeHead(200, {
       'Content-Type': types[extname(path)], 'Cache-Control': 'no-store',
@@ -113,9 +139,10 @@ async function listen() {
     });
     res.end(req.method === 'HEAD' ? undefined : files.get(path));
   });
-  server.listen(0,'127.0.0.1');
+  server.listen(owner?.keepOpen?43784:0,'127.0.0.1');
   await once(server,'listening');
   return { origin: 'http://127.0.0.1:' + server.address().port,
+    allows:raw=>!!view && raw==='/owner/' || files.has(toPath(raw)),
     async close() { const done = once(server,'close'); server.close(); server.closeAllConnections(); await done; } };
 }
 
@@ -877,8 +904,567 @@ async function verify(origin, allGroups) {
   } finally { await browser.close(); }
 }
 
+// Frozen review app from Plan 11; Board/Owner edits do not change these bytes.
+const ownerSite = Object.freeze({
+  origin: 'http://127.0.0.1:43783',
+  revision: '2d3e72cecf16b8cf66ccc0849fda9bc9e97274cd',
+  sourceHash: 'bc87b453964d670fdb4209f7212e755fbae592f813e7c119261aa420ec94bdcf',
+  distHash: '217ca04f21bc641d954eec27cc5af5987c4fc68ad0cd3c1a3ec960bc35b47813',
+  signature: 'd4ce41670ba388d11b3ddd276251935d4e7f72b75c7aeabd389e35b4f6b75040',
+  cohort: 'test-results/phase-01/11-2-final-cohort',
+});
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const fileHash = /^[0-9a-f]{64}$/;
+const languageCodes = ['vi','en'];
+const devices = ['android','windows'];
+const ownerGroupNames = ['Điều hướng','Trang chủ','Khôi phục','Tính năng','Tải xuống','Khám phá','Hướng dẫn','Trợ giúp và sáng tạo','Chính sách','Dùng thử'];
+const ownerGaps = [
+  'Bản Docs cũ không có thanh ghim hoặc bước đọc được giữ lại.',
+  'Dựng lại từ mã bố cục cũ. Không có chân dung gốc để đối chiếu.',
+  'Có trang 404 cũ, không có cùng cách thử lại và báo trạng thái phát hành.',
+  'Gần nhất là phần giới thiệu trên Trang chủ; không có trang tương đương cho hai thiết bị.',
+  'Tải xuống cũ nằm trong Khám phá, không có trang riêng.',
+  'Có trang Khám phá cũ, không có bộ lọc hướng dẫn theo ngày cập nhật.',
+  'Có Docs cũ, không có tìm kiếm khôi phục được đúng bước đọc.',
+  'Gần nhất là Docs; không có mục Trợ giúp và bàn giao tác phẩm riêng.',
+  'Gần nhất là trang chờ; không có tùy chọn chính sách tương đương.',
+  'Có trang Dùng thử cũ; không tải phần chạy tương tác của bản cũ.',
+];
+const escapeOwner = value => value.replace(/[&<>"']/g, ch=>({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;',
+})[ch]);
+
+function reviewOrigin(value) {
+  assert(typeof value === 'string' && /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(value), 'Expected exact IPv4 loopback origin with an explicit port');
+  assert.equal(new URL(value).origin,value,'Noncanonical owner origin');
+  return value;
+}
+
+function exactKeys(value, keys) {
+  assert(value && typeof value==='object' && !Array.isArray(value),'Expected owner evidence object');
+  assert.deepEqual(Object.keys(value).sort(),[...keys].sort(),'Unexpected owner evidence fields');
+}
+function ownerText(value) {
+  assert(typeof value==='string' && value.length>0 && value.length<=320 &&
+    !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(value),'Invalid owner evidence text');
+  return escapeOwner(value);
+}
+
+function renderOutcomes(report) {
+  exactKeys(report,['schema','siteRevision','groups']);
+  assert.equal(report.schema,2);
+  assert.equal(report.siteRevision,ownerSite.revision);
+  const names = {
+    navigation:'Điều hướng và bài đọc',home:'Trang chủ',routes:'Các trang chức năng',
+    board:'Bảng so sánh',tutorial:'Hướng dẫn trực quan',
+  };
+  assert(Array.isArray(report.groups));
+  assert.deepEqual(report.groups.map(g=>g.id),Object.keys(names));
+  const pending=[];
+  const audit = '<div class="outcomes">' + report.groups.map(group=>{
+    exactKeys(group,['id','rows']);
+    assert(Array.isArray(group.rows) && group.rows.length>0 && group.rows.length<=100);
+    assert.equal(new Set(group.rows.map(row=>row.name)).size,group.rows.length,'Duplicate scored interface');
+    const items = group.rows.map(row=>{
+      const issue = Object.hasOwn(row,'issue');
+      exactKeys(row,['name','nameVi','current','score','max','disposition',...(issue?['issue','issueVi']:[])]);
+      assert.equal(typeof row.current,'boolean');
+      assert(['clear','open','unscored'].includes(row.disposition));
+      if(row.disposition==='unscored'){
+        assert.equal(row.score,null); assert.equal(row.max,null); assert(issue);
+      } else {
+        assert(Number.isInteger(row.score) && Number.isInteger(row.max) &&
+          row.score>=0 && row.score<=row.max && row.max>0 && row.max<=1000);
+        assert.equal(row.disposition,100*row.score>95*row.max?'clear':'open');
+        if(row.disposition==='open')assert(issue);
+      }
+      const cohort = row.current?'Đợt kiểm tra cuối':'Đợt kiểm tra trước';
+      const result = row.disposition==='unscored'?'Chưa chấm' :
+        row.score+'/'+row.max+(row.disposition==='clear'?' · Vượt ngưỡng điểm':' · Còn mở');
+      const label = ownerText(row.nameVi);
+      ownerText(row.name);
+      const reason = issue?ownerText(row.issueVi):'';
+      if(issue)ownerText(row.issue);
+      if(row.disposition!=='clear'){
+        pending.push('<li data-pending-score="'+row.disposition+'"><strong>'+label+'</strong> · '+
+          result+' <small>('+cohort+')</small><span data-pending-reason>'+reason+'</span></li>');
+      }
+      return '<li data-disposition="'+row.disposition+'"><strong>'+label+
+        '</strong> · '+result+' <small>('+cohort+')</small>'+
+        (issue?' <span>'+reason+'</span>':'')+'</li>';
+    }).join('');
+    return '<details><summary>'+names[group.id]+' ('+group.rows.length+')</summary><ul>'+items+'</ul></details>';
+  }).join('')+'</div>';
+  return {audit,open:'<details id="owner-open-items"><summary>'+pending.length+' mục và lý do</summary>'+
+    '<ul class="open-items">'+pending.join('')+'</ul></details>'};
+}
+
+function withOwnerView(source, tutorial, report) {
+  const app = reviewOrigin(ownerSite.origin);
+  reviewOrigin(tutorial);
+  assert.notEqual(tutorial,app);
+  const swap = (key, value) => {
+    const pieces = source.split(key);
+    assert.equal(pieces.length,2,'Missing or repeated owner view slot: '+key);
+    source = pieces.join(value);
+  };
+  const appLinks = source.match(/\{\{APP\}\}[^"]+/g) ?? [];
+  assert.deepEqual(appLinks,[...languageCodes.map(l=>'{{APP}}/'+l+'/docs/reading/?platform=windows'),
+    ...languageCodes.map(l=>'{{APP}}/'+l+'/?platform=android'),
+    '{{APP}}/vi/?platform=android#device_comparison','{{APP}}/vi/coming-soon/?topic=terms','{{APP}}/vi/404/android/']);
+  const tutorialLinks = source.match(/\{\{TUTORIAL\}\}[^"]+/g) ?? [];
+  assert.deepEqual(tutorialLinks,[...devices.flatMap(os=>languageCodes.map(l=>'{{TUTORIAL}}/?player&amp;platform='+os+'&amp;lang='+l)),
+    ...languageCodes.map(l=>'{{TUTORIAL}}/?lang='+l+'&amp;from=android#character')]);
+  const localLinks = new Set(['/','/?group=G03&amp;kind=proposal&amp;width=390']);
+  const jumps = new Set(['#open-title','#send-review-title']);
+  const linked=[...source.matchAll(/<a\b([^>]+)>/g)].map(([,attrs])=>{
+    const href=attrs.match(/\bhref="([^"]+)"/)?.[1];
+    if(jumps.has(href)){
+      assert(!/\btarget=/.test(attrs),'Owner checklist jumps must stay in the same tab');
+    } else {
+      assert(appLinks.includes(href)||tutorialLinks.includes(href)||localLinks.has(href),'Unapproved owner destination');
+      assert(/\btarget="_blank"/.test(attrs) && /\brel="noopener noreferrer"/.test(attrs) &&
+        /\baria-describedby="evidence-tabs"/.test(attrs),'Evidence link lacks safe new-tab or accessible return instructions');
+    }
+    return href;
+  });
+  assert.equal(linked.length,appLinks.length+tutorialLinks.length+localLinks.size+jumps.size);
+  assert.equal(new Set(linked).size,linked.length,'Duplicate owner destination');
+  source=source.replaceAll('{{APP}}',app).replaceAll('{{TUTORIAL}}',tutorial);
+  swap('{{REVISION}}',ownerSite.revision);
+  swap('<!-- OWNER-GAPS -->','<details id="owner-history"><summary>Giới hạn của từng bản đối chiếu cũ</summary><dl>'+
+    groups.map(({id},i)=>'<dt>'+id+' · '+ownerGroupNames[i]+'</dt><dd>'+ownerGaps[i]+'</dd>').join('')+'</dl></details>');
+  const outcomes=renderOutcomes(report);
+  swap('<!-- OWNER-OPEN -->',outcomes.open);
+  swap('<!-- OWNER-OUTCOMES -->',outcomes.audit);
+  const style = [...source.matchAll(/<style>([\s\S]+?)<\/style>/g)];
+  assert.equal(style.length,1,'Owner view only allows its static style');
+  assert(!/\{\{|\b(?:src|href)\s*=\s*["'](?:\/\/|https:)|<(?:script|iframe|form)\b/i.test(source),'Unexpected owner document dependency');
+  return {html:Buffer.from(source),styleHash:createHash('sha256').update(style[0][1]).digest('base64')};
+}
+
+async function inspectOwnerBuild() {
+  const origin = reviewOrigin(ownerSite.origin);
+  const changed = execFileSync('git',['diff','--name-only',ownerSite.revision,'--','.',
+    ':(exclude)tools/phase-01/review/check.mjs',':(exclude)tools/phase-01/review/index.html'],{cwd:root,encoding:'utf8'}).trim();
+  assert.equal(changed,'','Unexpected tracked changes from the frozen app revision');
+  const json = async file=>JSON.parse(await readFile(join(root,file),'utf8'));
+  const receipt = await json('test-results/phase-01/output/restored-review.json');
+  const cohort = await json(ownerSite.cohort+'/review.json');
+  assert.equal(receipt.mode,'review');
+  for(const key of ['mode','sourceHash','distHash','signature'])
+    assert.equal(cohort[key],key==='mode'?'review':ownerSite[key],'Unexpected frozen cohort '+key);
+  const ledger = receipt.roots.dist.sha256;
+  assert.equal(receipt.roots.dist.files,64);
+  const files = Object.keys(ledger).sort();
+  assert.equal(files.length,64);
+  assert.deepEqual(files,Object.keys(cohort.files).sort(),'Independent build ledgers disagree');
+  for(const path of files){
+    assert(/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(path),'Invalid frozen path');
+    assert(fileHash.test(ledger[path]) && ledger[path]===cohort.files[path].sha256,
+      'Independent frozen hashes disagree: '+path);
+    assert(Number.isSafeInteger(cohort.files[path].bytes) && cohort.files[path].bytes>0,'Invalid frozen byte count');
+  }
+  async function check(path,file,status=200){
+    assert(Object.hasOwn(ledger,file),'Unpinned preview file');
+    const response=await fetch(origin+path,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
+    assert.equal(response.status,status,'Unexpected preview status: '+path);
+    const bytes=Buffer.from(await response.arrayBuffer());
+    assert.equal(bytes.length,cohort.files[file].bytes,'Frozen byte count mismatch: '+path);
+    assert.equal(sha256(bytes),ledger[file],'Frozen asset mismatch: '+path);
+  }
+  for(let i=0;i<files.length;i+=4)
+    await Promise.all(files.slice(i,i+4).map(file=>check('/'+(file.endsWith('index.html')?file.slice(0,-10):file),file)));
+  await check('/','index.html');
+  for(const lang of languageCodes){
+    await check('/'+lang+'/?platform=android',lang+'/index.html');
+    await check('/'+lang+'/docs/reading/?platform=windows',lang+'/docs/reading/index.html');
+  }
+  for(const path of ['/owner/','/tools/phase-01/review/','/tools/phase-01/tutorial/']){
+    const response=await fetch(origin+path,{redirect:'manual',signal:AbortSignal.timeout(10000)});
+    assert.equal(response.status,404,'Private Board path visible on the app: '+path);
+    assert(!(await response.text()).includes('id="owner-review"'));
+  }
+  const outcomes=await readFile(join(root,ownerSite.cohort,'owner-outcomes-vi.json'));
+  assert.equal(sha256(outcomes),'fb29bae33d09bb1fa41cbaf65b400ed244a6aa8c22a5347f611b59d0663919ae',
+    'Owner outcome evidence changed');
+  return {paths:new Set(files.map(path=>'/'+path)),cohort,report:JSON.parse(outcomes)};
+}
+
+function ownerAppPath(url, paths) {
+  if(!url.search && paths.has(url.pathname))return true;
+  if(url.pathname==='/' && !url.search)return true;
+  if(!/^\/(?:vi|en)\/(?:docs\/reading\/|docs\/|download\/|explore\/|demo\/|coming-soon\/|404\/(?:android\/)?)?$/.test(url.pathname))return false;
+  const file = url.pathname+'index.html';
+  if(!paths.has(file))return false;
+  if(!url.search)return true;
+  if(/^\/(?:vi|en)\/coming-soon\/$/.test(url.pathname))
+    return /^\?(?:platform=(?:android|windows)(?:&topic=(?:terms|privacy|creators))?|topic=(?:terms|privacy|creators)(?:&platform=(?:android|windows))?)$/.test(url.search);
+  if(/^\/(?:vi|en)\/docs\/reading\/$/.test(url.pathname))
+    return /^\?platform=(?:android|windows)(?:&resume=(?:sheet|actions|footer)-language(?:&parent=part-[0-4])?(?:&menu=actions-menu&offset=(?:0|[1-9]\d{0,4}))?)?$/.test(url.search);
+  return /^\?platform=(?:android|windows)$/.test(url.search);
+}
+
+function ownerTutorialPath(url) {
+  if(url.pathname==='/')return /^\?(?:player&platform=(?:android|windows)&lang=(?:en|vi)|lang=(?:en|vi)&from=(?:android|windows))$/.test(url.search);
+  if(url.search)return false;
+  return /^\/(?:study\.css|(?:widgets|shots|timeline)\.mjs|gsap\.js|fonts\/ibm-plex-(?:sans-(?:latin|vietnamese)-(?:400|600)|mono-(?:latin|vietnamese)-600)-normal\.woff2)$/.test(url.pathname);
+}
+
+async function probeOwnerRoutes(local,tutorial) {
+  const result=(origin,path,init)=>fetch(origin+path,{redirect:'manual',signal:AbortSignal.timeout(10000),...init});
+  for(const path of ['/owner','/owner/?lang=vi','/owner/?x=1','/owner/%69ndex.html','/owner-outcomes.json','/owner-outcomes-vi.json',
+    '/test-results/phase-01/11-2-final-cohort/owner-outcomes.json',
+    '/test-results/phase-01/11-2-final-cohort/owner-outcomes-vi.json']){
+    assert.equal((await result(local,path)).status,404);
+  }
+  assert.equal((await result(local,'/owner/',{method:'POST'})).status,405);
+  const wrongHost=await new Promise((resolve,reject)=>{
+    const req=request(local+'/owner/',{headers:{host:'localhost:'+new URL(local).port}},res=>{
+      res.resume(); resolve(res.statusCode);
+    });
+    req.once('error',reject);
+    req.setTimeout(10000,()=>req.destroy(Error('Owner Host probe timed out')));
+    req.end();
+  });
+  assert.equal(wrongHost,403);
+  for(const path of ['/','/index.html','/?cell=A-wide&width=390','/?group=G03&kind=proposal&width=390']){
+    const response=await result(local,path);
+    assert.equal(response.status,200);
+    const html=await response.text();
+    assert(!/(id="owner-review"|phase-01-owner-template|\/owner\/)/.test(html),'Standard Board exposed private entry');
+    assert.equal(sha256(html),'1169ff2256555aca08524d30f64d4450c258a8e99790ca55c895e34eb2e95a11','Standard Board bytes changed');
+  }
+  for(const path of ['/?player&platform=linux&lang=vi','/?player&platform=android&lang=vi&extra=1',
+    '/?lang=vi&from=linux','/owner/','/package.json']){
+    assert.equal((await result(tutorial,path)).status,404);
+  }
+}
+
+async function walkOwner(local, tutorial, paths, report) {
+  const origin=ownerSite.origin, entry=local.origin+'/owner/';
+  await probeOwnerRoutes(local.origin,tutorial);
+  const browser=await chromium.launch();
+  const checks=[];
+  const e=expect.configure({timeout:8000});
+  try {
+    const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block',
+      acceptDownloads:false,reducedMotion:'no-preference'});
+    const errors=[];
+    await context.route('**/*',async route=>{
+      const req=route.request();
+      const url=new URL(req.url());
+      const allowed=req.method()==='GET' && (url.origin===origin ? ownerAppPath(url,paths) :
+        url.origin===tutorial ? ownerTutorialPath(url) : url.origin===local.origin ? local.allows(url.pathname+url.search) : false);
+      if(allowed)return route.continue();
+      errors.push('Unexpected request: '+url.origin+url.pathname+url.search);
+      await route.abort('blockedbyclient');
+    });
+    context.on('page',tab=>{
+      tab.setDefaultTimeout(8000);
+      tab.on('pageerror',error=>errors.push(error.message));
+      tab.on('download',()=>errors.push('Unexpected file download'));
+    });
+    const portal=await context.newPage();
+    let page=portal;
+    let evidenceMotion='reduce';
+    assert.equal((await portal.goto(entry))?.status(),200);
+    const ownerDocument=await portal.locator('#owner-review').elementHandle();
+    const awake=()=>page.evaluate(async()=>{
+      await document.fonts.ready;
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+    const checklistState=()=>portal.evaluate(()=>({
+      y:scrollY,focus:document.activeElement?.id,
+      disclosures:[...document.querySelectorAll('details[id]')].map(el=>[el.id,el.open]),
+      url:location.href,time:performance.timeOrigin,
+    }));
+    let beforeEvidence;
+    const returnToChecklist=async()=>{
+      if(page===portal)return;
+      const visited=page;
+      await visited.close();
+      assert(visited.isClosed());
+      await portal.bringToFront();
+      page=portal;
+      await e.poll(checklistState).toEqual(beforeEvidence);
+      assert(await ownerDocument.evaluate(el=>el===document.getElementById('owner-review')));
+      assert.deepEqual(context.pages(),[portal]);
+    };
+    const open=async(selector,path)=>{
+      await returnToChecklist();
+      const link=portal.locator(selector);
+      const containing=portal.locator('details[data-evidence]:has('+selector+')');
+      const panels=await containing.count();
+      assert(panels<=1,'Evidence should have at most one disclosure');
+      if(panels===1 && await containing.getAttribute('open')===null){
+        const summary=containing.locator(':scope > summary');
+        await e(link).toBeHidden();
+        await summary.press('Enter');
+        await e(summary).toBeFocused();
+        await e(containing).toHaveAttribute('open','');
+        await e(link).toBeVisible();
+      }
+      await e(link).toHaveAttribute('target','_blank');
+      await link.focus();
+      await e(link).toBeFocused();
+      beforeEvidence=await checklistState();
+      const [visit]=await Promise.all([context.waitForEvent('page'),link.press('Enter')]);
+      assert.notEqual(visit,portal);
+      assert.deepEqual(context.pages().length,2);
+      page=visit;
+      await page.emulateMedia({reducedMotion:evidenceMotion});
+      await e(page).toHaveURL(path);
+      assert(await page.evaluate(()=>window.opener===null),'Evidence tab retained a live opener');
+    };
+    const switchLanguage=async(selector, locale, resume, hash)=>{
+      const pathname='/'+locale+'/docs/reading/';
+      const expected=origin+pathname+'?platform=windows'+hash;
+      const navigating=page.waitForRequest(req=>req.isNavigationRequest() && new URL(req.url()).pathname===pathname);
+      await page.locator(selector).press('Enter');
+      const url=new URL((await navigating).url());
+      assert.equal(url.searchParams.get('resume'),resume);
+      // A request omits the fragment; verify it in the browser's settled URL.
+      await e(page).toHaveURL(expected);
+      await e(page.locator('html')).toHaveAttribute('lang',locale);
+      await e(page.locator('html')).toHaveAttribute('data-os','windows');
+      await awake();
+      return url;
+    };
+    const viewportLines=async(selector,last=false)=>e.poll(()=>page.locator(selector).evaluate((element,last)=>{
+      const range=document.createRange();
+      range.selectNodeContents(element);
+      const lines=[...range.getClientRects()].filter(rect=>rect.width>0);
+      const line=last?lines.at(-1):lines[0];
+      const dock=document.querySelector('.action-bar.docked')?.getBoundingClientRect();
+      return !!line && !!dock && line.top>=-1 && line.bottom<=dock.top+1;
+    },last)).toBe(true);
+    await e(portal.locator('details[data-evidence]:not([open])')).toHaveCount(3);
+    await portal.setViewportSize({width:320,height:568});
+    await portal.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+    await awake();
+    const firstFold=await portal.evaluate(()=>{
+      const intro=document.querySelector('#reading-brief')?.getBoundingClientRect();
+      const links=[...document.querySelectorAll('#article-vi,#article-en')].map(el=>el.getBoundingClientRect());
+      return {width:innerWidth,height:innerHeight,font:getComputedStyle(document.documentElement).fontSize,
+        scroll:scrollY,fit:document.documentElement.scrollWidth===innerWidth,
+        order:!!intro && links.length===2 && links.every(link=>intro.bottom<=link.top),
+        full:links.map(link=>link.width>0 && link.height>0 && link.top>=0 && link.bottom<=innerHeight &&
+          link.left>=0 && link.right<=innerWidth)};
+    });
+    assert.deepEqual(firstFold,{width:320,height:568,font:'32px',scroll:0,fit:true,order:true,full:[true,true]},
+      'Reading brief and both article actions must fit the initial 320×568 viewport at 200% text');
+    await portal.evaluate(()=>{document.documentElement.style.removeProperty('font-size');});
+    await portal.setViewportSize({width:390,height:844});
+    checks.push('Owner brief precedes both fully visible article actions at 320x568 and 200 percent root text');
+    await open('#article-vi',origin+'/vi/docs/reading/?platform=windows');
+    await awake();
+    assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight,scrollY]),[390,844,0]);
+    await e(page.locator('main .reading h1')).toHaveText(vi['phase.articleTitle']);
+    await e(page.locator('.reading > section')).toHaveCount(5);
+    await e(page.locator('.reading > section p')).toHaveCount(10);
+    // Actual native wheel input, starting at the top with no preloaded fragment.
+    const middle='#paragraph-2-0';
+    const distance=await page.locator(middle).evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return Math.round(scrollY+box.top+Math.min(74,box.height/2));
+    });
+    await page.mouse.move(165,360);
+    await page.mouse.wheel(0,distance);
+    await e(page.locator('.action-bar.docked')).toHaveCount(1);
+    await e(page.locator(middle)).toHaveAttribute('data-reading-current','');
+    await page.locator('#actions-menu').press('Enter');
+    await e(page.locator('#sheet:modal')).toBeVisible();
+    await e(page.locator('#sheet-close')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await e(page.locator('#sheet-language')).toBeFocused();
+    const translated=await switchLanguage('#sheet-language','en','sheet-language',middle);
+    assert.equal(translated.searchParams.get('menu'),'actions-menu');
+    assert.equal(translated.searchParams.get('parent'),'part-2');
+    await e(page.locator('#sheet:modal')).toBeVisible();
+    await e(page.locator('#sheet-language')).toBeFocused();
+    await e(page.locator(middle)).toHaveText(en['phase.articlePathsBody']);
+    await page.keyboard.press('Escape');
+    await e(page.locator('#sheet:modal')).toHaveCount(0);
+    await e(page.locator('#actions-menu')).toBeFocused();
+    await viewportLines(middle);
+    const backToVi=await switchLanguage('#actions-language','vi','actions-language',middle);
+    assert(!backToVi.searchParams.has('menu'));
+    await e(page.locator('#actions-language')).toBeFocused();
+    await viewportLines(middle);
+    checks.push('Real 390x844 VI article top, native mid-scroll, open sheet, EN modal and focus restored, Escape and dock switch to VI');
+    const last='#paragraph-4-1';
+    const remaining=await page.locator(last).evaluate(el=>Math.round(el.getBoundingClientRect().top-24));
+    await page.mouse.move(165,360);
+    await page.mouse.wheel(0,remaining);
+    await viewportLines(last,true);
+    await page.keyboard.press('End');
+    await e(page.locator('#site_footer .footer-links > div')).toHaveCount(4);
+    await e(page.locator('#site_footer .legal a[href*="topic=privacy"]')).toBeVisible();
+    await e(page.locator('#site_footer .legal a[href*="topic=terms"]')).toBeVisible();
+    const footerLanguage=page.locator('#footer-language');
+    await e(footerLanguage).toBeInViewport({ratio:.99});
+    await e(page.locator('#site_footer [data-download]')).toHaveAttribute('href','/vi/download/?platform=windows');
+    const fromFooter=await switchLanguage('#footer-language','en','footer-language',last);
+    assert(!fromFooter.searchParams.has('menu'));
+    await viewportLines(last,true);
+    await e(page.locator('#part-4 :is(a,button)')).toHaveCount(0);
+    await e(page.locator('#site_footer a[href*="/docs/reading/"]:not([data-language])')).toHaveCount(0);
+    await page.locator('.action-bar.docked [data-download]').press('Enter');
+    await e(page).toHaveURL(origin+'/en/download/?platform=windows');
+    await page.goBack();
+    await e(page).toHaveURL(origin+'/en/docs/reading/?platform=windows'+last);
+    await viewportLines(last,true);
+    checks.push('Last rendered line above dock, four footer groups and policies, footer EN switch, no N20 shortcut, Windows Download then Back');
+
+    evidenceMotion='no-preference';
+    await open('#home-en',origin+'/en/?platform=android');
+    await e(page.locator('html')).toHaveAttribute('lang','en');
+    await open('#home-vi',origin+'/vi/?platform=android');
+    await e(page.locator('html')).toHaveAttribute('lang','vi');
+    assert.deepEqual(await page.locator('main > section[id]').evaluateAll(nodes=>nodes.map(n=>n.id)),labels);
+    const scene=page.locator('#wallpaper_intro .opening');
+    const lead=page.locator('#wallpaper_intro [data-download]');
+    await e(scene).toHaveAttribute('data-ready','android');
+    const raw=await scene.locator('img.wallpaper').getAttribute('data-windows');
+    assert(raw,'Frozen Windows derivative missing');
+    const image=new URL(raw,page.url());
+    assert(image.origin===origin && !image.search && !image.hash && paths.has(image.pathname),'Unexpected selected poster URL');
+    let releaseFailure, failedRequests=0;
+    const held=new Promise(resolve=>{releaseFailure=resolve;});
+    const abort=async route=>{failedRequests++; await held; await route.abort('failed');};
+    await page.route(image.href,abort);
+    try {
+      await page.locator('.platforms.intro input[value=windows]').check();
+      await e(scene).toHaveAttribute('data-pending','windows');
+      await e(scene).toHaveAttribute('data-ready','android');
+      await e(scene).toHaveAttribute('aria-busy','true');
+      await e(lead).toHaveAttribute('href','/vi/download/?platform=windows');
+      releaseFailure();
+      await e(scene).toHaveAttribute('data-picture','windows');
+      await e(scene).not.toHaveAttribute('data-pending');
+      await e(scene).not.toHaveAttribute('data-ready');
+      await e(scene.locator('.art.failed')).toHaveCount(1);
+      await e(scene.locator('.art.failed')).toBeHidden();
+      await e(scene.locator('[data-image-status=unavailable]')).toBeVisible();
+      await e(scene.locator('.fallback-actions a[href*="/docs/"]')).toBeVisible();
+      assert(failedRequests>0,'No selected poster request intercepted');
+      await lead.press('Enter');
+      await e(page).toHaveURL(origin+'/vi/download/?platform=windows');
+      await e(page.locator('html')).toHaveAttribute('data-os','windows');
+    } finally {
+      releaseFailure();
+      await page.unroute(image.href,abort);
+    }
+    await page.goBack();
+    await e(page.locator('html')).toHaveAttribute('data-os','windows');
+    checks.push('True Home Android poster, selected Windows image held then failed, explanation/recovery and Windows Download preserved');
+    await open('#home-compare',origin+'/vi/?platform=android#device_comparison');
+    await e(page.locator('#device_comparison h2')).toBeInViewport();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await e(page.locator('html')).toHaveAttribute('data-motion','reduce');
+    await page.locator('.platforms.compare input[value=windows]').check();
+    await e(page.locator('#device_comparison [data-scene]')).toHaveAttribute('data-ready','windows');
+    assert.equal(await page.evaluate(()=>document.getAnimations().filter(anim=>/vixie:match-(?:cut|seam)/.test(anim.id)).length),0);
+    await open('#waiting',origin+'/vi/coming-soon/?topic=terms');
+    await e(page.locator('html')).toHaveAttribute('data-topic','terms');
+    await e(page.locator('[data-topic-copy=terms]')).toBeVisible();
+    await open('#not-found',origin+'/vi/404/android/');
+    await e(page.locator('[data-error-kind=android] .release-actions a[href*="/docs/"]').first()).toBeVisible();
+    checks.push('Home compare and decoded Windows still in reduced motion, named waiting topic and Android recovery');
+    evidenceMotion='reduce';
+    await open('#comparison-board',local.origin+'/');
+    await page.locator('#controls select[name=group]').selectOption('all');
+    assert.deepEqual(await page.locator('#studies article:not([hidden])').evaluateAll(nodes=>
+      [...new Set(nodes.map(n=>n.dataset.group))].sort()),groupIds);
+    await page.locator('#controls select[name=locale]').selectOption('en');
+    await e(page.frameLocator('[data-key="G03-proposal-390"] iframe').locator('html')).toHaveAttribute('lang','en');
+    await open('#failure-example',local.origin+'/?group=G03&kind=proposal&width=390');
+    await page.locator('[data-test=fixture]').selectOption('failed');
+    await e(page.locator('[data-test=reason]')).toHaveValue('failed');
+    await e(page.locator('[data-test=recover]')).toBeEnabled();
+    await e(page.locator('.fixture-status')).toBeVisible();
+    await returnToChecklist();
+    const history=portal.locator('#owner-history');
+    await history.locator('summary').press('Enter');
+    await e(history).toHaveAttribute('open','');
+    for(const os of devices)for(const lang of languageCodes){
+      await open('#tutorial-'+os+'-'+lang,tutorial+'/?player&platform='+os+'&lang='+lang);
+      await page.waitForFunction(()=>window.tutorial?.ready);
+      assert.equal(await page.evaluate(async()=>window.tutorial.ready),true);
+      await returnToChecklist();
+      await e(history).toHaveAttribute('open','');
+    }
+    for(const lang of languageCodes){
+      await open(lang==='vi'?'#character':'#character-en',tutorial+'/?lang='+lang+'&from=android#character');
+      await e(page.locator('#app[data-branch=character]')).toBeVisible();
+    }
+    checks.push('Board G01–G10, EN proposal and G03 failure; four Tutorial OS/locale tracks and two separate Character routes');
+    await open('#article-en',origin+'/en/docs/reading/?platform=windows');
+    assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight,scrollY]),[390,844,0]);
+    await returnToChecklist();
+    await e(portal.locator('#article-en')).toBeFocused();
+    await portal.locator('#jump-send').press('Enter');
+    await e(portal).toHaveURL(entry+'#send-review-title');
+    await e(portal.locator('#send-review-title')).toBeFocused();
+    await e(portal.locator('#owner-review form')).toHaveCount(0);
+    await e(portal.locator('#open-title')).toBeVisible();
+    const pending=portal.locator('#owner-open-items');
+    const summary=pending.locator('summary');
+    const expected=report.groups.flatMap(group=>group.rows).filter(row=>row.disposition!=='clear');
+    assert.equal(expected.length,11,'Open review count no longer matches the pinned cohort');
+    await e(summary).toContainText('11');
+    await e(pending.locator('[data-pending-reason]').first()).toBeHidden();
+    await summary.press('Enter');
+    await e(summary).toBeFocused();
+    await e(pending).toHaveAttribute('open','');
+    await e(pending.locator('[data-pending-reason]')).toHaveText(expected.map(row=>row.issueVi));
+    await e(pending.locator('li[data-pending-score=unscored]').first()).toBeVisible();
+    assert(await portal.locator('#open-title').evaluate(el=>!!(el.compareDocumentPosition(
+      document.querySelector('#outcomes-title'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+    checks.push('Keyboard opens collapsed evidence groups and 11 Vietnamese reasons; evidence tabs close to unchanged checklist focus, scroll and disclosures; native feedback jump, no form');
+    assert.deepEqual(errors,[],'Local walkthrough had disallowed requests, script errors or downloads');
+    return checks;
+  } finally { await browser.close(); }
+}
+
+async function ownerMain(keepOpen) {
+  const verified=await inspectOwnerBuild();
+  const {startStudy}=await import('../tutorial/check.mjs');
+  const tutorial=await startStudy();
+  try {
+    const local=await listen({tutorial:reviewOrigin(tutorial.origin),report:verified.report,keepOpen});
+    try {
+      const checks=await walkOwner(local,tutorial.origin,verified.paths,verified.report);
+      console.log('OWNER PASS '+JSON.stringify({revision:ownerSite.revision,distHash:verified.cohort.distHash,
+        signature:verified.cohort.signature,matchedFiles:verified.paths.size,checks,
+        open:['N20','owner visual and content decisions','independent open scores','physical devices','rights','release','host']}));
+      if(keepOpen){
+        console.log('VixieAI private owner review '+local.origin+'/owner/ (same Windows computer; Ctrl+C to close)');
+        const stop=join(output,'owner-stop-'+randomUUID());
+        console.log('OWNER LEASE '+JSON.stringify({pid:process.pid,stop}));
+        let timer, done;
+        try {
+          await new Promise(resolve=>{
+            done=resolve;
+            process.once('SIGINT',done);process.once('SIGTERM',done);
+            timer=setInterval(()=>{if(existsSync(stop))done();},300);
+          });
+        } finally {
+          clearInterval(timer);
+          if(done){process.removeListener('SIGINT',done);process.removeListener('SIGTERM',done);}
+        }
+      }
+    } finally { await local.close(); }
+  } finally { await tutorial.close(); }
+}
+
 const args = process.argv.slice(2).join(' ');
-if (/^--interrupt-probe ALL-\d+-\d+$/.test(args) && process.send) {
+if (process.argv[2] === '--owner') {
+  assert(process.argv.length===3 || (process.argv.length===4 && process.argv[3]==='--keep-open'),
+    'Use --owner [--keep-open] with the frozen local preview');
+  await ownerMain(process.argv.length===4);
+} else if (/^--interrupt-probe ALL-\d+-\d+$/.test(args) && process.send) {
   const attempt = join(output,args.split(' ')[1],'interrupted','partial.json');
   await writeFile(attempt,JSON.stringify({state:'capture incomplete'}),{flag:'wx'});
   process.send('pending');
