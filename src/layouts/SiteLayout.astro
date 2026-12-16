@@ -82,7 +82,7 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
     </script>
   </head>
   <body data-page={page} data-root-error={rootError||undefined} data-release-copy={releaseCopy}>
-    <a class="skip" href="#main">{t('skip')}</a>
+    <a class="skip" href="#main" data-motion-owner="A02">{t('skip')}</a>
     <Navigation lang={lang} home={page==='home'} />
     <noscript><nav class="wrap plain-nav">
       <a class="secondary" href={link.download}>{t('download')} · Android</a>
@@ -91,7 +91,7 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
     </nav></noscript>
     <main class="wrap" id="main" tabindex="-1"><slot /></main>
     <Footer lang={lang}/>
-    {(page === 'home' || page === 'download') && <script is:inline>
+    <script is:inline>
       // Keep a fast visitor's choice and Download link in sync while the
       // deferred module is in flight. It takes over before the next event.
       {
@@ -103,11 +103,16 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
           for (const radio of radios) radio.checked = radio.value === os
           const label = document.querySelector('.platforms input:checked')?.closest('label')
             ?.querySelector('.choice-name')?.textContent?.trim()
-          for (const link of document.querySelectorAll('a[data-download]')) {
+          for (const link of document.querySelectorAll('a[href^="/"]')) {
             const url = new URL(link.href)
+            if (url.origin !== location.origin) continue
+            if (link.hasAttribute('data-language')) {
+              url.search = location.search
+              url.hash = location.hash
+            }
             url.searchParams.set('platform', os)
             link.setAttribute('href', url.pathname + url.search + url.hash)
-            if (label) link.setAttribute('aria-label', link.textContent.trim() + ' · ' + label)
+            if (label && link.hasAttribute('data-download')) link.setAttribute('aria-label', link.textContent.trim() + ' · ' + label)
           }
           if (!manual) return
           root.dataset.earlyChoice = os
@@ -118,12 +123,20 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
         }
         const choose = event => apply(event.currentTarget.value, true)
         for (const radio of radios) radio.addEventListener('change', choose)
+        // A manual locale choice must survive slow script and font requests.
+        const languages = document.querySelectorAll('a[data-language]')
+        const switchLanguage = event => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+          try { localStorage.setItem('vixie.locale', event.currentTarget.lang) } catch { /* The anchor still works. */ }
+        }
+        for (const link of languages) link.addEventListener('click', switchLanguage)
         root.addEventListener('vixie:ready', () => {
+          for (const link of languages) link.removeEventListener('click', switchLanguage)
           for (const radio of radios) radio.removeEventListener('change', choose)
         }, { once: true })
         apply(root.dataset.os, false)
       }
-    </script>}
+    </script>
     <script>import '../scripts/phase'</script>
   </body>
 </html>

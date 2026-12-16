@@ -1,16 +1,25 @@
 ---
 import Icon from './Icon.astro'
+import {useTranslations} from '@/i18n/utils'
 import {copy,type Locale} from './content'
 interface Props {lang:Locale;home?:boolean}
 const {lang,home}=Astro.props
 const {t,link,other,otherName}=copy(lang)
+const target=Astro.url.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+other)
+const openMenu=useTranslations(lang)('burger.open.label')
 ---
-<div class="action-slot">
-  <div class="action-bar" data-entrance={home?"actions":undefined}>
-    <a class="primary" data-download href={link.download} aria-describedby={home?'availability':undefined}><Icon name="download" />{t('download')}</a>
+<div class="action-slot" data-motion-owner="A05">
+  <div class="action-bar" data-motion-owner="A05" data-entrance={home?"actions":undefined}>
+    <a class="primary" data-motion-owner="A05" data-download href={link.download} aria-describedby={home?'availability':undefined}>
+      <Icon name="download" />{t('download')}
+    </a>
     <slot />
-    {home && <a class="secondary comparison-link" href="#device_comparison">{t('compare')}<Icon name="arrow-down" /></a>}
-    <a class="lang-switch dock-language" href={Astro.url.pathname.replace(/^\/(en|vi)/,'/'+other)} lang={other} data-language>{otherName}</a>
-    <button class="icon-button dock-menu" type="button" data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label="Menu"><Icon name="menu"/></button>
+    {home && <a class="secondary comparison-link" data-motion-owner="A05" href="#device_comparison">
+      {t('compare')}<Icon name="arrow-down" />
+    </a>}
+    <a id="actions-language" class="lang-switch dock-language" data-motion-owner="A04"
+      href={target} lang={other} hreflang={other} data-language>{otherName}</a>
+    <button id="actions-menu" class="icon-button dock-menu" data-motion-owner="A04" type="button"
+      data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label={openMenu}><Icon name="menu"/></button>
   </div>
 </div>

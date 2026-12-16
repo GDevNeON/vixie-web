@@ -72,8 +72,15 @@ dialog { position:fixed;inset:auto 0 0 auto; margin:0; width:min(100%,32rem);max
   max-height:78dvh;background:var(--color-surface);color:var(--color-text);border:none;
   overscroll-behavior:contain;border-radius:var(--radius-2); }
 dialog::backdrop {background:color-mix(in srgb,var(--color-ink) 40%,transparent)}
-html:has(dialog[open]) { overflow:hidden; }
-.sheet-body { padding:0 var(--space-stack) calc(var(--space-stack) + env(safe-area-inset-bottom)); }
+html:has(dialog[open]:not([data-inline])) { overflow:hidden; }
+.sheet-body {
+  padding-block:0 calc(var(--space-stack) + env(safe-area-inset-bottom));
+  padding-inline:max(var(--space-stack),env(safe-area-inset-left)) max(var(--space-stack),env(safe-area-inset-right));
+}
+main:focus-visible .utility h1 {
+  outline:2px solid var(--color-focus-ring);
+  outline-offset:var(--space-1);
+}
 .sheet-top,.sheet-actions {justify-content:space-between; padding-block:var(--space-2);}
 .sheet-top {position:sticky; top:0; background:var(--color-surface);z-index:1;}
 .sheet-top h2 {font:600 var(--text-h3)/1.4 var(--font-primary);letter-spacing:normal;}
@@ -613,3 +620,187 @@ main.wrap:focus .hero h1::after { background:var(--color-accent); }
   .platforms label:has(:focus-visible) { outline:2px solid Highlight;outline-offset:var(--space-1); }
 }
 
+/* The same native links move from statement to dock. Compact comparison
+   text can wrap to two lines instead of hiding the language on short screens. */
+@media(max-width:760px) {
+  .js .site-nav:not(.inside) .utilities { display:none; }
+  .js .hero .dock-language,.js .hero .dock-menu { display:inline-flex; }
+  .js .hero .action-bar:not(.docked) {
+    grid-template-columns:max-content minmax(0,1fr) max-content var(--space-7);
+    grid-template-areas:"download compare lang menu" "availability availability availability availability";
+    gap:var(--space-2);
+    justify-content:center;
+    align-items:center;
+  }
+  .js .hero .action-bar .dock-language { grid-area:lang; }
+  .js .hero .action-bar .dock-menu { grid-area:menu; }
+  .js .hero .action-bar :is(.dock-menu,.comparison-link) { justify-self:center; }
+  .js .hero .action-bar .comparison-link { gap:var(--space-1);line-height:1.5; }
+  .js .hero .action-bar .comparison-link .glyph { width:var(--space-4);height:var(--space-4); }
+  .js .hero .action-bar .lang-switch { font:400 var(--text-label)/1.5 var(--font-primary);white-space:nowrap; }
+  @container opening-actions (width < 23rem) {
+    .js .hero .action-bar .primary { padding-inline:var(--space-2); }
+    .js .hero .action-bar .primary .glyph { display:none; }
+  }
+  @container opening-actions (width >= 24rem) {
+    .js .hero .action-bar:not(.docked) {
+      grid-template-columns:max-content minmax(0,10rem) max-content var(--space-7);
+    }
+  }
+  @container opening-actions (width < 18rem) {
+    .js .hero .action-bar:not(.docked) {
+      grid-template-columns:minmax(0,1fr) var(--space-7);
+      grid-template-areas:"download download" "availability availability" "compare compare" "lang menu";
+    }
+    .js .hero .action-bar:not(.docked) .dock-language { justify-self:center; }
+  }
+  /* A long status is a second row, not an intrinsic width request for
+     the action tracks. Keep its text free to wrap to any number of lines. */
+  .js .hero .action-bar:not(.docked) #availability { contain:inline-size;inline-size:100%; }
+  .js .hero .comparison-link { text-wrap:balance; }
+  .js .hero .docked .comparison-link { display:none; }
+}
+
+/* The dialog uses the edge of the same sheet of paper as the controls.
+   The non-modal fallback remains an ordinary part of the document. */
+#sheet:not([open]) { display:none; }
+#sheet::backdrop { transition:background-color var(--dur-mid) var(--ease); }
+@starting-style {
+  #sheet[open]::backdrop { background-color:transparent; }
+}
+#sheet[data-inline] {
+  position:relative;inset:auto;margin-inline:auto;
+  display:block;max-height:none;overflow:visible;overscroll-behavior:auto;
+}
+#sheet:not([data-inline]) {
+  inset-block-end:var(--keyboard,0px);
+  max-height:min(78dvh,var(--sheet-limit,78dvh));
+  scroll-padding-block:calc(var(--space-8) + var(--space-4)) var(--space-4);
+}
+.sheet-body a,.sheet-body button,.sheet-body label { scroll-margin-block:var(--space-2); }
+.sheet-body nav { padding-top:var(--space-2); }
+.sheet-body nav a { text-align:start;justify-content:space-between;gap:var(--space-4); }
+.sheet-body .sheet-actions { gap:var(--space-2); }
+.sheet-body .lang-switch,.inside .action-bar .lang-switch { white-space:nowrap; }
+.sheet-body .appearance { row-gap:var(--space-2);column-gap:var(--space-4); }
+.sheet-body .appearance label { min-inline-size:max-content; }
+.sheet-body .appearance legend { padding-block-end:var(--space-1); }
+.sheet-body .appearance input { max-inline-size:100%; }
+.sheet-body .appearance label:has(:checked) { box-shadow:inset 0 -2px var(--color-accent); }
+.sheet-body .appearance label:focus-within .glyph { color:var(--color-accent-text); }
+.sheet-body .appearance label { transition:box-shadow var(--dur-mid) var(--ease),background-color var(--dur-hover) var(--ease); }
+.mast .logo,.sheet-top h2 { position:relative; }
+.action-slot:has(.docked) { box-shadow:inset 0 -1px var(--color-divider); }
+.site-nav :is(a:not(.primary,.logo),button):focus-visible { text-decoration:underline; }
+.skip:focus-visible { box-shadow:inset 0 0 0 1px var(--color-focus-ring); }
+.sheet-body nav a:focus-visible { background:var(--color-surface-alt); }
+.mast .logo::after,.sheet-top h2::after,.skip::after {
+  content:"";position:absolute;left:0;bottom:0;width:100%;height:1px;
+  background:currentColor;transform:scaleX(0);transform-origin:left;
+  transition:transform var(--dur-hover) var(--ease);
+}
+.mast .logo:focus-visible::after,.sheet-body:focus-within .sheet-top h2::after,.skip:focus::after { transform:scaleX(1); }
+@media (hover:hover) and (pointer:fine) {
+  .mast .logo:hover::after { transform:scaleX(.65); }
+}
+.mast .logo:active::after { transform:scaleX(1); }
+:is(.mast,.sheet-body,.action-bar) :is(button,a):active {
+  box-shadow:inset 0 0 0 1px currentColor;
+}
+:is(.mast,.sheet-body,.action-bar) .icon-button:focus-visible .glyph,
+:is(.mast,.sheet-body,.action-bar) .lang-switch:focus-visible .glyph { color:var(--color-accent-text); }
+:is(.mast,.sheet-body,.action-bar) .glyph { transition:color var(--dur-hover) var(--ease),transform var(--dur-hover) var(--ease); }
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=reduce]) .icon-button:hover .glyph { transform:translateY(-1px); }
+  :root:not([data-motion=reduce]) .lang-switch:hover .glyph { transform:translateX(2px); }
+  :root:not([data-motion=reduce]) .primary:hover .glyph { transform:translateY(1px); }
+}
+@media (max-width:760px) {
+  .js .inside .action-bar { gap:var(--space-2); }
+  .js :is(.hero,.inside) .action-bar.docked {
+    display:flex;justify-content:space-between;align-items:center;
+    padding-inline:max(var(--space-gutter),env(safe-area-inset-left)) max(var(--space-gutter),env(safe-area-inset-right));
+    gap:var(--space-2);
+  }
+  :is(.hero,.inside) .action-bar.docked .primary { padding-inline:var(--space-4);white-space:nowrap; }
+  .js .inside .mast { column-gap:var(--space-4);row-gap:var(--space-2); }
+  .js .inside .action-bar { font-size:var(--text-label);line-height:1.5; }
+  .js .inside .action-bar .primary { font-size:inherit; }
+}
+@media (max-width:32rem) {
+  .js .inside .action-slot { flex-basis:100%; }
+  .js .inside .action-bar { justify-content:space-between; }
+}
+@media (max-width:24rem) {
+  .js :is(.hero,.inside) .action-bar.docked .primary { padding-inline:var(--space-2); }
+  .js :is(.hero,.inside) .action-bar.docked .primary .glyph { display:none; }
+}
+
+/* Native links remain usable while the enhancement is loading. A hidden
+   trigger keeps its place until it has a real handler, not a dead tab stop. */
+:root:not([data-shell-ready]) [data-menu] { visibility:hidden; }
+.inside .mast {
+  container:inside-mast / inline-size;
+  flex-wrap:wrap;
+  gap:var(--space-4);
+  padding-block:var(--space-2);
+}
+.inside .nav-links { flex:none; }
+.inside .nav-links a { white-space:nowrap; }
+.inside .action-slot { min-width:0; }
+@container inside-mast (width < 60rem) {
+  .inside .nav-links .extra { display:none; }
+}
+@container inside-mast (width < 36rem) {
+  .inside .action-slot { flex-basis:100%; }
+  .inside .action-bar { justify-content:space-between; }
+}
+@media (max-width:760px) {
+  :root:not(.js) .site-nav:not(.inside) .utilities { display:none; }
+  :root:not(.js) .hero .dock-language {
+    display:inline-flex;grid-area:lang;justify-self:center;
+  }
+  :root:not(.js) .hero .action-bar:not(.docked) {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"download" "availability" "compare" "lang";
+  }
+  :root:not(.js) .hero .action-bar:not(.docked) > a { justify-self:center; }
+  /* A focused comparison cannot disappear under a keyboard user. The dock
+     becomes slim again on the very next Tab or pointer action. */
+  .js .hero .action-bar.docked .comparison-link:focus {
+    display:inline-flex;
+    max-width:100%;
+  }
+  .js .hero .action-bar.docked:has(.comparison-link:focus) { justify-content:space-evenly; }
+}
+
+:is(.inside .mast,.sheet-body) :is(nav a,.lang-switch,.primary,.appearance label) {
+  font:400 var(--text-label)/1.5 var(--font-primary);
+}
+.sheet-body .appearance label {
+  min-inline-size:var(--space-7);
+  max-inline-size:100%;
+  overflow-wrap:normal;
+  text-align:center;
+}
+.sheet-body .appearance label::after {
+  content:"";
+  width:.45em;
+  height:.8em;
+  flex:none;
+  margin-block-end:var(--space-1);
+  border:solid currentColor;
+  border-width:0 2px 2px 0;
+  transform:rotate(45deg) scale(0);
+  transition:transform var(--dur-hover) var(--ease);
+}
+.sheet-body .appearance label:has(:checked)::after { transform:rotate(45deg); }
+@media (forced-colors:active) {
+  :is(.site-nav,.sheet-body,.action-bar) .glyph {
+    forced-color-adjust:none;
+    background-color:ButtonText;
+  }
+  :is(.site-nav,.sheet-body,.action-bar) .primary { outline:1px solid LinkText; }
+  :is(.site-nav,.sheet-body,.action-bar) .primary:focus-visible { outline:2px solid Highlight; }
+  .sheet-body .appearance label:has(:checked) { border-block-end:2px solid Highlight; }
+}

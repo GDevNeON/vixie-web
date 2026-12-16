@@ -10,13 +10,25 @@ const rawKey = /\bphase\.[a-z][\w-]*\b/i;
 
 test.use({ reducedMotion: 'reduce' });
 
-function languageLink(page: Page, locale: Locale) {
-  return page.locator('header').getByRole('link', { name: languages[locale], exact: true });
+async function languageLink(page: Page, locale: Locale) {
+  const home = /^\/(?:en|vi)\/?$/.test(new URL(page.url()).pathname);
+  const compact = await page.evaluate(() => matchMedia('(max-width: 760px)').matches);
+  const expected = home
+    ? compact ? '.hero .action-bar #actions-language' : '.mast .utilities #mast-language'
+    : '.site-nav.inside .action-bar #actions-language';
+
+  // Count all visible candidates first, so an unlabeled duplicate still fails.
+  const visible = page.locator(':is(.mast,.hero .action-bar) [data-language]:visible');
+  await expect(visible).toHaveCount(1);
+  const link = visible.and(page.getByRole('link', { name: languages[locale], exact: true }));
+  await expect(link.and(page.locator(expected))).toHaveCount(1);
+  await expect(link).toHaveText(languages[locale]);
+  await expect(link).toHaveAttribute('lang', locale);
+  return link;
 }
 
 async function switchLanguage(page: Page, locale: Locale, path: string, hash?: string) {
-  const link = languageLink(page, locale);
-  await expect(link).toHaveAttribute('lang', locale);
+  const link = await languageLink(page, locale);
   // Wait for the phase script to carry the selected platform into the URL
   // before clicking, so this exercises the preference write, not the HTML fallback.
   await expect(link).toHaveAttribute('href', new RegExp('^' + path + '\\?[^#]*\\bplatform=android(?:&|#|$)'));
@@ -89,7 +101,6 @@ test('LANG-02: manual English survives a shared Vietnamese URL and wins at root'
 
 for (const [from, to] of [['vi', 'en'], ['en', 'vi']] as const) {
   test('LANG-02: slashless /' + from + ' switches Home without a 404', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
     expect((await page.goto('/' + from + '?platform=android'))?.status()).toBe(200);
     await switchLanguage(page, to, '/' + to + '/');
     await expect(page.locator('h1')).toHaveAccessibleName(localeStrings[to]['phase.androidTitle']);
@@ -112,7 +123,7 @@ test('LANG-02: slashless Download and Docs URLs retain their locale', async ({ p
 test('LANG-02: slashless Vietnamese Download switches to the English Download route', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   expect((await page.goto('/vi/download?platform=android'))?.status()).toBe(200);
-  const link = languageLink(page, 'en');
+  const link = await languageLink(page, 'en');
   await expect(link).toHaveAttribute('href', /^\/en\/download\/?\?platform=android$/);
   await Promise.all([
     page.waitForURL(url => /^\/en\/download\/?$/.test(url.pathname) &&
@@ -257,6 +268,7 @@ for (const locale of ['en', 'vi'] as const) {
         await expect(page.locator('h1')).toHaveAccessibleName(copy[h1Key]);
         await expect(page.locator('a.skip[href="#main"]')).toHaveAccessibleName(copy['phase.skip']);
         await expect(page.locator('main#main')).toBeVisible();
+        await languageLink(page, other);
         await expect(page.locator('footer').getByRole('link', { name: languages[other], exact: true })).toHaveAttribute('lang', other);
         for (const tag of ['en', 'vi', 'x-default']) {
           const alt = page.locator('link[rel="alternate"][hreflang="' + tag + '"]');

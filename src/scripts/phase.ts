@@ -35,26 +35,112 @@ const arrival=new URL(location.href)
 const resume=arrival.searchParams.has('resume')
 let reveals:ReturnType<typeof installReferenceReveals> | undefined
 const resetPlayback=playback(img=>{reveals?.settle(img);endSwap(img)})
-let opener=openers[0]
-let sheetMotion:Animation|undefined
-function showMenu(trigger:HTMLButtonElement,animate=true){
-  opener=trigger
-  sheet.showModal()
+let opener = openers[0]
+let sheetMotion: Animation | undefined
+let manualFallback = false
+let returnToTrigger = true
+let inlineReturn = 0
+const visible = (el: HTMLElement) => !!el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
+const visibleOpener = () => opener && visible(opener) ? opener : openers.find(visible)
+function showMenu(trigger: HTMLButtonElement, animate = true) {
+  if (sheet.open || sheet.hasAttribute('open')) return
+  opener = trigger
+  returnToTrigger = true
   sheetMotion?.cancel()
-  if (animate && !document.hidden && !reduced.matches && sheet.animate) {
-    sheetMotion=sheet.animate([{transform:'translateY(12px)'},{transform:'none'}],{duration:180,easing:ease})
-    sheetMotion.id='vixie:sheet'
+  try {
+    sheet.showModal()
+  } catch {
+    // When the browser cannot provide a focus-managed modal, keep the
+    // ordinary links in the document's natural tab and scrolling order.
+    inlineReturn = scrollY
+    manualFallback = true
+    sheet.setAttribute('data-inline','')
+    sheet.setAttribute('open','')
+    sheet.setAttribute('aria-modal','false')
+  }
+  for (const button of openers) button.setAttribute('aria-expanded', String(button === trigger))
+  const first = sheet.querySelector<HTMLButtonElement>('[data-close]')!
+  if (manualFallback) sheet.scrollIntoView({block:'start'})
+  first.focus({ preventScroll: true })
+  if (animate && !manualFallback && !document.hidden && !reduced.matches && sheet.animate) {
+    sheetMotion = sheet.animate([{ transform: 'translateY(12px)' }, { transform:'none' }], { duration:180, easing:ease })
+    sheetMotion.id = 'vixie:sheet'
   }
 }
-openers.forEach(b=>b.onclick=()=>showMenu(b))
-sheet.onclick=e=>{
-  if(e.target===sheet || (e.target as Element).closest('[data-close],a:not([data-language])')) sheet.close()
-}
-sheet.onclose=()=>{
+function dismiss(restore = true) {
+  if (!sheet.hasAttribute('open')) return
+  returnToTrigger = restore
   sheetMotion?.cancel()
-  if(!opener?.getClientRects().length)opener=openers.find(b=>b.getClientRects().length)??opener
-  opener?.focus({preventScroll:true})
+  if (!manualFallback) {
+    sheet.close()
+  } else {
+    sheet.removeAttribute('open')
+    sheet.removeAttribute('data-inline')
+    sheet.removeAttribute('aria-modal')
+    manualFallback = false
+    if (restore) scrollTo(0, inlineReturn)
+    afterClose()
+  }
 }
+function restoreShellFocus(target: HTMLElement) {
+  target.focus({ preventScroll:true })
+  const r = target.getBoundingClientRect()
+  if (r.y < 6 || r.bottom > innerHeight - 6) target.scrollIntoView({ block:'nearest' })
+}
+function afterClose() {
+  if (sheet.hasAttribute('open')) return
+  for (const button of openers) button.setAttribute('aria-expanded','false')
+  if (returnToTrigger) {
+    dock()
+    const target = visibleOpener()
+    if (target) restoreShellFocus(target)
+  }
+}
+openers.forEach(b => b.onclick = event => showMenu(b, event.detail !== 0))
+sheet.oncancel = event => { event.preventDefault(); dismiss() }
+sheet.onclose = afterClose
+sheet.onkeydown = event => {
+  if (manualFallback) {
+    if (event.key === 'Escape') { event.preventDefault(); dismiss() }
+    return
+  }
+  if (event.key !== 'Tab' || event.metaKey || event.altKey || event.ctrlKey) return
+  // Include exactly one stop per native radio group. Do not send a focused
+  // dialog control into the browser chrome at the first or last Tab.
+  const stops = [...sheet.querySelectorAll<HTMLElement>('a[href],button:enabled,input:checked:enabled')].filter(visible)
+  const first = stops[0], last = stops.at(-1)
+  const from = document.activeElement
+  if (from === (event.shiftKey ? first : last)) {
+    event.preventDefault()
+    ;(event.shiftKey ? last : first)?.focus()
+  }
+}
+sheet.onclick = event => {
+  if (!(event.target instanceof Element)) return
+  if (event.target.closest('[data-close]')) { dismiss(); return }
+  if (event.target === sheet && !manualFallback) {
+    const r = sheet.getBoundingClientRect()
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dismiss()
+    return
+  }
+  const link = event.target.closest<HTMLAnchorElement>('a[href]')
+  if (!link || link.hasAttribute('data-language') || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  const url = new URL(link.href)
+  const target = url.origin === location.origin && url.pathname === location.pathname && url.hash
+    ? document.getElementById(url.hash.slice(1)) : null
+  dismiss(false)
+  if (target) {
+    event.preventDefault()
+    history.pushState(history.state,'',url)
+    target.scrollIntoView({ block:'start' })
+    if (!target.hasAttribute('tabindex')) {
+      target.tabIndex = -1
+      target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once:true })
+    }
+    target.focus({preventScroll:true})
+  }
+}
+root.setAttribute('data-shell-ready','')
 function appearance(){
   const dark = root.dataset.theme === 'dark' || (root.dataset.theme === 'system' && theme.matches)
   if (dark === root.classList.contains('dark')) return
@@ -195,10 +281,25 @@ function markSettled(scene:HTMLElement,os:Platform){
   delete scene.dataset.pending
   scene.removeAttribute('aria-busy')
 }
+// A portrait can finish decoding after Tab reached the link beneath a
+// landscape. Keep that visible focus in view, without pulling a reader
+// back to an offscreen target when a late image settles.
+function preserveFocusBelow(scene: HTMLElement) {
+  const target = document.activeElement
+  if (!(target instanceof HTMLElement) || !target.matches(':focus-visible') ||
+      !(scene.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING) ||
+      !bar.classList.contains('docked') || sheet.open || bar.contains(target)) return
+  const rect = target.getBoundingClientRect()
+  if (rect.top >= bar.getBoundingClientRect().top || rect.bottom <= 0) return
+  requestAnimationFrame(() => {
+    if (document.activeElement === target) clearBottom(target, true)
+  })
+}
 function showFallback(img:HTMLImageElement,os:Platform){
   endSwap(img)
   const art=img.parentElement!
   const scene=art.parentElement!
+  preserveFocusBelow(scene)
   const fallback=scene.querySelector<HTMLElement>('.image-fallback')!
   img.alt=img.getAttribute('data-alt-'+os)??''
   img.removeAttribute('src')
@@ -232,6 +333,7 @@ async function swapPicture(img:HTMLImageElement,os:Platform,version:number){
   const old = candidate !== img && turn === visualTurn && !document.hidden &&
     !reduced.matches && typeof img.animate === 'function' && scene.dataset.ready
     ? capturePlane(img) : undefined
+  preserveFocusBelow(scene)
   img.alt = alt
   if (candidate !== img) img.src = src
   art.classList.remove('failed')
@@ -333,41 +435,105 @@ if(error&&/\/docs\/.*android/i.test(location.pathname+location.search)){
   error.textContent=error.dataset.androidError!
   document.title=error.textContent+' | VixieAI'
 }
-function dock(){
-  const d=phone.matches && slot.getBoundingClientRect().bottom<=0
-  const changed=d!==bar.classList.contains('docked')
-  if(d&&!bar.classList.contains('docked'))slot.style.minHeight=bar.offsetHeight+'px'
-  if(!d)slot.style.removeProperty('min-height')
-  bar.classList.toggle('docked',d)
-  root.style.setProperty('--dock',d?bar.offsetHeight+'px':'0px')
-  if(!changed)return
+let scheduledDock = 0
+let measureSlot = false
+let lastAction: HTMLElement | null = null
+let lastBarWidth = 0
+let compactShell = phone.matches
+document.addEventListener('pointerdown', event => {
+  if (!(event.target instanceof Element) || !event.target.closest('.action-bar,.mast .utilities')) lastAction = null
+}, { capture:true })
+function scheduleDock(forceMeasure = false) {
+  measureSlot ||= forceMeasure
+  if (scheduledDock) return
+  scheduledDock = requestAnimationFrame(() => {
+    scheduledDock = 0
+    dock()
+  })
+}
+function dock() {
+  const breakpointChanged = compactShell !== phone.matches
+  compactShell = phone.matches
+  const wasDocked = bar.classList.contains('docked')
+  const wasFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const active = wasFocused === document.body ? lastAction : wasFocused
+  const reflow = measureSlot || lastBarWidth !== slot.clientWidth
+  measureSlot = false
+  lastBarWidth = slot.clientWidth
+  if (wasDocked && reflow) {
+    // Remeasure the one real row in normal flow. A detached clone would
+    // duplicate IDs and could read a different font or language.
+    bar.classList.remove('docked')
+    slot.style.removeProperty('min-height')
+  }
+  const rect = slot.getBoundingClientRect()
+  const fixed = phone.matches && rect.bottom <= 0
+  const atEnd = fixed && scrollY + innerHeight >= document.documentElement.scrollHeight - 1
+  if (fixed && (!wasDocked || reflow)) slot.style.minHeight = Math.ceil(rect.height) + 'px'
+  if (!fixed) slot.style.removeProperty('min-height')
+  bar.classList.toggle('docked', fixed)
+  const view = window.visualViewport
+  const keyboard = view && view.scale === 1
+    ? Math.max(0, Math.round(innerHeight - view.height - view.offsetTop)) : 0
+  sheet.style.setProperty('--keyboard', keyboard + 'px')
+  sheet.style.setProperty('--sheet-limit', Math.floor((view?.height ?? innerHeight) * .78) + 'px')
+  bar.style.bottom = fixed ? keyboard + 'px' : ''
+  const inset = fixed ? Math.ceil(bar.getBoundingClientRect().height) + keyboard : 0
+  const insetChanged = root.style.getPropertyValue('--dock') !== inset + 'px'
+  if (insetChanged) {
+    root.style.setProperty('--dock', inset + 'px')
+    // A single End key or fast swipe should reach the actual bottom even if
+    // this is the first frame in which the row becomes fixed.
+    if (atEnd && !sheet.open) scrollTo(0, document.documentElement.scrollHeight)
+  }
+
+  if (!sheet.open && active && breakpointChanged && active.closest('.action-bar,.mast .utilities')) {
+    // A docked control may become inline far above the viewport, or move
+    // into the mast. Re-center only on a breakpoint crossing, not on scroll.
+    if (visible(active)) restoreShellFocus(active)
+    else {
+      const selector = active.hasAttribute('data-menu') ? '[data-menu]' :
+        active.hasAttribute('data-language') ? '[data-language]' : null
+      const next = selector && all<HTMLElement>('.mast ' + selector + ',.action-bar ' + selector).find(visible)
+      if (next) restoreShellFocus(next)
+    }
+  }
+  if (active && fixed && insetChanged && !atEnd) clearBottom(active)
+  if (wasDocked === fixed) return
   reveals?.settle(bar)
   dockMotion?.cancel()
-  if(!d && bar.contains(document.activeElement) && !document.activeElement?.getClientRects().length)
-    bar.querySelector<HTMLElement>('[data-download]')?.focus({preventScroll:true})
-  if(reveals && !document.hidden && !reduced.matches && bar.animate && !bar.contains(document.activeElement)){
-    dockMotion=bar.animate([{transform:'translateY(6px)'},{transform:'none'}],{duration:180,easing:ease})
-    dockMotion.id='vixie:dock'
+  if (fixed && reveals && !document.hidden && !reduced.matches && bar.animate &&
+      !bar.contains(document.activeElement) && !sheet.open) {
+    dockMotion = bar.animate([{ transform:'translateY(6px)' }, { transform:'none' }],
+      { duration:180, easing:ease })
+    dockMotion.id = 'vixie:dock'
   }
 }
-let pending=false
+function clearBottom(target: HTMLElement, shifted = false) {
+  if (!bar.classList.contains('docked') || sheet.open || bar.contains(target) ||
+      target.id === 'main' || target === document.body || !visible(target)) return
+  const rect = (target.closest('label') ?? target).getBoundingClientRect()
+  const edge = bar.getBoundingClientRect().top - 8
+  if (rect.height > edge - 8) return
+  if (rect.bottom > edge) scrollBy(0, Math.ceil(rect.bottom - edge))
+  else if (shifted && rect.top < 8) scrollBy(0, Math.floor(rect.top - 8))
+}
 reduced.addEventListener('jump', cancelFeedback)
-addEventListener('scroll',()=>{
-  if(pending)return
-  pending=true
-  requestAnimationFrame(()=>{pending=false;dock()})
-},{passive:true})
-addEventListener('resize',dock)
-new ResizeObserver(dock).observe(bar)
-window.visualViewport?.addEventListener('resize',()=>{
-  const view=window.visualViewport!
-  bar.style.bottom=Math.max(0,innerHeight-view.height-view.offsetTop)+'px'
-})
-document.addEventListener('focusin',event=>{
-  const target=event.target as HTMLElement
-  if(!sheet.open && bar.classList.contains('docked')&&!bar.contains(target)&&
-    target!==document.querySelector('main')&&target.getBoundingClientRect().bottom>bar.getBoundingClientRect().top-8)
-    target.scrollIntoView({block:'center'})
+addEventListener('scroll', () => scheduleDock(), { passive:true })
+addEventListener('resize', () => scheduleDock(true))
+window.visualViewport?.addEventListener('resize', () => scheduleDock(true))
+window.visualViewport?.addEventListener('scroll', () => scheduleDock())
+if (typeof ResizeObserver === 'function') {
+  const observer = new ResizeObserver(() => scheduleDock())
+  observer.observe(bar)
+  observer.observe(slot)
+}
+document.fonts?.ready.then(() => scheduleDock(true))
+document.addEventListener('focusin', event => {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  lastAction = target.closest('.action-bar,.mast .utilities') ? target : null
+  clearBottom(target)
 })
 dock()
 const reading=[...document.querySelectorAll<HTMLElement>('main section[id],main li[id],main p[id],footer[id]')]

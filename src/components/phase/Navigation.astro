@@ -2,42 +2,50 @@
 import Wordmark from '../cinematic-world/Wordmark.astro'
 import Icon from './Icon.astro'
 import Actions from './Actions.astro'
+import {useTranslations} from '@/i18n/utils'
 import {copy,type Locale} from './content'
 interface Props {lang:Locale;home:boolean}
 const {lang,home}=Astro.props
 const {t,link,other,otherName,nav}=copy(lang)
-const target=Astro.url.pathname.replace(/^\/(en|vi)/,'/'+other)
+const target=Astro.url.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+other)
+const openMenu=useTranslations(lang)('burger.open.label')
+const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_comparison':link[key]
 ---
-<header class:list={['site-nav',{inside:!home}]}>
-  <div class="wrap mast">
-    <a class="logo" href={link.home} aria-label={'VixieAI · '+t('home')}><Wordmark /></a>
-    <nav class="nav-links" aria-label={t('main')}>
-      {nav.map(key=><a href={home&&key==='compare'?'#device_comparison':link[key]} class:list={{extra:key==='compare'||key==='explore'}}>{t(key)}</a>)}
+<header class:list={['site-nav',{inside:!home}]} data-motion-owner="A03">
+  <div class="wrap mast" data-motion-owner="A03">
+    <a class="logo" data-motion-owner="A03" href={link.home} aria-label={'VixieAI · '+t('home')}><Wordmark /></a>
+    <nav class="nav-links" data-motion-owner="A04" aria-label={t('main')}>
+      {nav.map(key=><a href={destination(key)} data-motion-owner="A04" class:list={{extra:key==='compare'||key==='explore'}}>{t(key)}</a>)}
     </nav>
-    {home?<div class="utilities">
-      <a class="lang-switch" href={target} lang={other} data-language><Icon name="globe"/>{otherName}</a>
-      <button class="icon-button" type="button" data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label="Menu"><Icon name="menu"/></button>
+    {home?<div class="utilities" data-motion-owner="A04">
+      <a id="mast-language" class="lang-switch" data-motion-owner="A04" href={target}
+        lang={other} hreflang={other} data-language><Icon name="globe"/>{otherName}</a>
+      <button id="mast-menu" class="icon-button" data-motion-owner="A04" type="button"
+        data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label={openMenu}><Icon name="menu"/></button>
     </div>:<Actions lang={lang}/>}
   </div>
 </header>
-<dialog id="sheet" aria-labelledby="menu-title">
-  <div class="sheet-body">
-    <div class="sheet-top">
-      <h2 id="menu-title">Menu</h2>
-      <button type="button" class="icon-button" aria-label={t('close')} data-close autofocus><Icon name="x"/></button>
+<dialog id="sheet" aria-labelledby="menu-title" data-motion-owner="A06">
+  <div class="sheet-body" data-motion-owner="A06">
+    <div class="sheet-top" data-motion-owner="A06">
+      <h2 id="menu-title" data-motion-owner="A06">Menu</h2>
+      <button id="sheet-close" type="button" class="icon-button" data-motion-owner="A06"
+        aria-label={t('close')} data-close autofocus><Icon name="x"/></button>
     </div>
-    <nav aria-label="Menu">
-      {(['home',...nav,'trouble','creator'] as const).map(key=><a href={link[key]}>{t(key)}<Icon name="arrow-up-right"/></a>)}
+    <nav aria-labelledby="menu-title" data-motion-owner="A06">
+      {(['home',...nav,'trouble','creator'] as const).map(key=>
+        <a href={destination(key)} data-motion-owner="A06">{t(key)}<Icon name="arrow-up-right"/></a>)}
     </nav>
-    <fieldset class="appearance">
+    <fieldset class="appearance" data-motion-owner="A07">
       <legend class="label">{t('appearance')}</legend>
       {(['system','light','dark'] as const).map(value=>
-        <label><input type="radio" name="theme" value={value} checked={value==='system'} />
+        <label data-motion-owner="A07"><input type="radio" name="theme" value={value} checked={value==='system'} />
           <Icon name={value==='system'?'monitor':value==='light'?'sun':'moon'}/>{t(value)}</label>)}
     </fieldset>
-    <div class="sheet-actions">
-      <a class="primary" data-download href={link.download}><Icon name="download"/>{t('download')}</a>
-      <a class="lang-switch" data-language lang={other} href={target}><Icon name="globe"/>{otherName}</a>
+    <div class="sheet-actions" data-motion-owner="A06">
+      <a id="sheet-download" class="primary" data-motion-owner="A05" data-download href={link.download}><Icon name="download"/>{t('download')}</a>
+      <a id="sheet-language" class="lang-switch" data-motion-owner="A04" data-language
+        lang={other} hreflang={other} href={target}><Icon name="globe"/>{otherName}</a>
     </div>
   </div>
 </dialog>
