@@ -87,15 +87,7 @@ html:has(dialog[open]) { overflow:hidden; }
 .hero-art,.downloads>.scene {grid-column:span 7}
 .wrap>.hero {padding-top:var(--space-6);}
 @media(min-width:1024px) {
-  .hero-art,.downloads>.scene {width:94%;justify-self:end;}
-  .hero-copy {margin-right:calc(-1 * var(--space-6));}
-  .opening figcaption {position:absolute;right:0;top:1%;z-index:3;text-align:right;max-width:49%;}
-  .hero .lead {text-wrap:balance;}
-}
-.hero h1 {font-size:var(--text-h1);font-weight:600;line-height:.98;letter-spacing:-.07em;}
-.hero h1:lang(vi) {letter-spacing:-.052em;line-height:1.1;}
-@media(min-width:1024px) {
-  .hero h1 {font-size:var(--text-h2);line-height:1.05;overflow-wrap:break-word;}
+  .downloads>.scene {width:94%;justify-self:end;}
 }
 .reaction {position:absolute;inset:0;z-index:-1;}
 .art .wallpaper:first-child {position:relative;z-index:-2;}
@@ -116,15 +108,12 @@ html:has(dialog[open]) { overflow:hidden; }
 }
 .platforms label:has(:checked) .choice-name {color:var(--color-accent-text);}
 .check,.check .label {color:var(--color-accent-text);}
-#availability {margin-top:var(--space-2)}
-.hero .primary {min-height:calc(var(--space-7) + var(--space-2));padding-inline:var(--space-6)}
 .scene {min-width:0; position:relative;}
 .scene figcaption {margin-bottom:var(--space-2);}
 .art {position:relative;isolation:isolate;border-radius:var(--radius-2);overflow:hidden;aspect-ratio:3/2;}
 .outgoing {position:absolute;pointer-events:none;max-width:none;z-index:1;}
 .comparison .outgoing {inset:0;margin:auto;}
 .wallpaper,.outgoing {display:block;width:100%;height:100%;object-fit:cover;object-position:75% 50%;}
-.opening .art {aspect-ratio:1.03;}
 /* Keep the original crop as a minimum footprint. At text zoom the message,
    never a nested scroller or an absolutely positioned layer, sets the height. */
 .scene:has(.art.failed) {
@@ -142,7 +131,7 @@ html:has(dialog[open]) { overflow:hidden; }
   display:grid;
   align-content:center;
   min-width:0;
-  gap:var(--space-3);
+  gap:var(--space-4);
   padding:var(--space-stack);
   background:var(--color-surface);
   border-block-start:1px solid var(--color-divider);
@@ -294,16 +283,13 @@ footer {border-top:1px solid var(--color-divider);padding-block:var(--space-sect
   .inside .action-bar {justify-content:flex-end;}
   .hero,.downloads,.instructions,.support {grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-5);}
   .wrap>.hero {padding-top:var(--space-6);}
-  .hero h1 {letter-spacing:-.065em;}
-  .hero h1:lang(vi) {line-height:1.2;}
   .intro {margin-block:var(--space-4);}
   .intro label,.intro {gap:var(--space-2);}
   .intro {width:min(100%,19rem);}
-  .hero .primary,.inside .primary {min-height:var(--space-7);padding-inline:var(--space-4);gap:var(--space-2);}
+  .inside .primary {min-height:var(--space-7);padding-inline:var(--space-4);gap:var(--space-2);}
   .action-bar,.inside .action-bar {gap:var(--space-4);}
   .action-bar.docked {position:fixed;inset:auto 0 0;z-index:5;padding:var(--space-2) var(--space-gutter) calc(var(--space-2) + env(safe-area-inset-bottom));background:var(--color-surface);justify-content:space-between;border-top:1px solid var(--color-divider);}
   .docked .dock-language,.docked .dock-menu {display:inline-flex;}
-  .opening .art {aspect-ratio:1;}
   .moments {grid-template-columns:1fr;margin-top:var(--space-6);gap:var(--space-5);}
   /* Keep the choices below stationary when the two captions wrap differently. */
   .caption p:has([data-for]) {display:grid;}
@@ -332,7 +318,6 @@ footer {border-top:1px solid var(--color-divider);padding-block:var(--space-sect
   .help h2 {text-wrap:wrap}
 }
 @media(max-width:500px) {
-  .hero h1 {font-size:var(--text-h2);}
   .footer-links {grid-template-columns:repeat(2,minmax(0,1fr));}
   .inside .action-slot {flex-basis:100%;}
   .inside .action-bar {justify-content:space-between;}
@@ -356,8 +341,197 @@ footer {border-top:1px solid var(--color-divider);padding-block:var(--space-sect
   .footer-links {grid-template-columns:1fr;}
 }
 @media(max-width:32rem) {
-  .platforms.intro {grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));}
   .platforms:not(.intro) label {flex-wrap:wrap;}
   .platforms:not(.intro) .choice-copy {flex:1 1 9rem;}
+}
+
+/* Home: the same gesture and paper cuts at every size. The media track
+   uses the space left after real text, never scales the copy or the controls. */
+body:has(.hero) { --mast-height:calc(2 * var(--space-7)); }
+.site-nav:not(.inside) .mast {
+  container:home-mast / inline-size;
+  min-height:var(--mast-height);
+  font-size:var(--text-label);
+  line-height:1.5;
+}
+.site-nav:not(.inside) .mast :is(a,button) { white-space:nowrap; }
+@container home-mast (width < 57rem) {
+  .nav-links .extra { display:none; }
+}
+
+.hero { container:opening / inline-size; }
+.hero-copy,.hero-art { min-width:0; }
+.hero h1 {
+  font-size:var(--text-h2);
+  line-height:.98;
+  font-weight:600;
+  letter-spacing:-.07em;
+  overflow-wrap:break-word;
+}
+.hero h1:lang(vi) { line-height:1.12;letter-spacing:-.045em; }
+/* Reserve one shared title track. Switching OS cannot move the gesture
+   during decode, even where a single longer word wraps to another line. */
+.hero h1 { display:grid;grid-template-columns:minmax(0,1fr);align-items:center; }
+.hero h1 [data-for] { grid-area:1/1;min-width:0; }
+html:not([data-os=windows]) .hero h1 [data-for=windows],
+html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visibility:hidden; }
+.hero .intro {
+  min-inline-size:0;
+  vertical-align:top;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));
+}
+.hero .intro .choice-name,.hero .primary,.hero .secondary {
+  font:400 var(--text-label)/1.5 var(--font-primary);
+  gap:var(--space-2);
+}
+.hero .intro .choice-name { white-space:normal; overflow-wrap:normal; }
+.hero .intro .check { flex:none; }
+.hero .intro label:has(:checked) .choice-name { color:var(--color-text); }
+.hero .intro label:has(:checked) { box-shadow:inset 0 -2px var(--color-accent); }
+
+/* Keep availability beside its actual link, including when the comparison
+   moves below it. The slot remains measurable when its one bar docks. */
+.hero .action-slot { container:opening-actions / inline-size; }
+.hero .action-bar:not(.docked) {
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  grid-template-areas:"download compare" "availability availability";
+  gap:var(--space-2) var(--space-4);
+}
+.hero .primary {
+  grid-area:download;
+  justify-self:start;
+  white-space:nowrap;
+  min-height:calc(var(--space-7) + var(--space-2));
+  padding-inline:var(--space-5);
+}
+.hero .comparison-link { grid-area:compare;justify-self:start;max-width:100%; }
+#availability { grid-area:availability; }
+.hero .docked #availability {
+  position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%);
+}
+@container opening (width < 57rem) {
+  .hero .action-bar:not(.docked) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .hero .action-bar:not(.docked) .primary { justify-self:end; }
+}
+@container opening-actions (width < 18rem) {
+  .hero .action-bar:not(.docked) {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"download" "availability" "compare";
+  }
+  .hero .action-bar:not(.docked) :is(.primary,.comparison-link) { justify-self:center; }
+}
+@container opening-actions (width < 20rem) {
+  .hero .primary { padding-inline:var(--space-2); }
+  .hero .action-bar { column-gap:var(--space-2); }
+}
+
+/* Landmark positions are in the original portraits, not viewport pixels. */
+.opening[data-picture=windows] .wallpaper { object-position:84% 50%; }
+.opening[data-picture=android] .wallpaper { object-position:75% 56%; }
+.opening .art { aspect-ratio:1.1; }
+.opening figcaption { text-align:end; }
+@media (min-width:1024px) {
+  .hero-copy { margin-inline-end:calc(-1 * var(--space-6)); }
+  .hero-art {
+    width:calc(100% - var(--space-6));
+    max-width:max(24rem,(100svh - var(--mast-height) - 4.5rem) * 1.1);
+    justify-self:end;
+  }
+  @container opening (width < 57rem) {
+    .hero-copy,.hero-art { grid-column:1/-1; margin-inline:0; text-align:center; }
+    .hero-copy :is(.lead,p),.hero .scene { margin-inline:auto; }
+    .hero-art { width:100%;max-width:42rem;justify-self:center; }
+    .hero .action-bar { justify-content:center; }
+  }
+}
+@media (min-width:1024px) and (max-height:768px) {
+  body:has(.hero) { --mast-height:var(--space-8); }
+  .wrap>.hero { padding-top:var(--space-4); }
+  .hero .lead { margin-top:var(--space-4); }
+  .hero .intro { margin-block:var(--space-4); }
+}
+
+@media (max-width:1023px) {
+  body:has(.hero) { --mast-height:calc(var(--space-8) + var(--space-4)); }
+  .hero {
+    --scene-ratio:1.1;
+    --scene-min:9rem;
+    --notice-gap:var(--space-2);
+    --notice-height:calc(var(--text-label) * 1.5 + var(--notice-gap));
+  }
+  .hero h1 { font-size:var(--text-display);letter-spacing:-.065em; }
+  @container opening-actions (width >= 18rem) {
+    .hero .action-bar:not(.docked) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .hero .action-bar:not(.docked) .primary { justify-self:end; }
+  }
+  .hero .opening figcaption { text-align:center;margin-bottom:var(--notice-gap); }
+  .hero .opening .art { aspect-ratio:var(--scene-ratio); }
+  .wrap>.hero:has(.opening .art:not(.failed)) {
+    height:calc(100svh - var(--mast-height) - 1px);
+    min-height:min-content;
+    padding-block:var(--space-5) var(--space-2);
+    grid-template-rows:auto minmax(min-content,1fr);
+    gap:var(--space-4);
+  }
+  .hero-art:not(:has(.failed)) {
+    container:opening-art / size;
+    align-self:stretch;
+    min-height:calc(var(--scene-min) + var(--notice-height));
+  }
+  .opening .art:not(.failed) {
+    container:opening-image / inline-size;
+    width:min(100%, max(var(--scene-min), 100cqh - var(--notice-height)) * var(--scene-ratio));
+    margin-inline:auto;
+  }
+  @container opening-image (width < 244px) {
+    .opening[data-picture=android] .wallpaper { object-position:75% 58%; }
+    .opening[data-picture=android] .launcher { bottom:11%;gap:3%; }
+    .opening[data-picture=android] .launcher span { width:10.5%;padding:.625%; }
+    .opening[data-picture=windows] .launcher span { width:9.5%; }
+  }
+}
+@media (max-width:760px) {
+  body:has(.hero) { --mast-height:var(--space-8); }
+  .hero .primary { min-height:var(--space-7);padding-inline:var(--space-4); }
+}
+@media (max-width:620px) {
+  .hero { --scene-ratio:1; }
+}
+@media (max-width:620px), (max-width:1023px) and (max-height:800px) {
+  .hero h1 { font-size:var(--text-h2); }
+  .hero h1:lang(vi) { line-height:1.2; }
+}
+@media (max-width:1023px) and (max-height:720px) {
+  body:has(.hero) { --mast-height:var(--space-8); }
+  .hero { --notice-gap:var(--space-1); --scene-ratio:1.2; --scene-min:7.5rem; }
+  .wrap>.hero:has(.opening .art:not(.failed)) {
+    padding-block:var(--space-2) var(--space-1);
+    gap:var(--space-2);
+  }
+  .hero .lead { margin-top:var(--space-1); }
+  .hero .intro { margin-block:var(--space-2); }
+  .hero .action-bar:not(.docked) { column-gap:var(--space-2); }
+}
+@media (min-width:620px) and (max-width:1023px) and (max-height:560px) {
+  body:has(.hero) { --mast-height:var(--space-7); }
+  .hero { --scene-min:6.5rem; }
+  .hero h1:lang(vi) { line-height:1.12; }
+  @container opening (width > 36rem) {
+    .hero-copy {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      column-gap:var(--space-4);
+      row-gap:var(--space-2);
+      align-items:start;
+    }
+    .hero-copy h1,.hero .lead { grid-column:1/-1; }
+    .hero .lead,.hero .intro { margin-block:0; }
+    .hero .intro { grid-column:1;justify-self:end; }
+    .hero .action-slot { grid-column:2; }
+    .hero .action-bar { justify-content:start; }
+    .hero .primary { min-height:var(--space-7);padding-inline:var(--space-4); }
+    #availability { text-align:start; }
+  }
 }
 

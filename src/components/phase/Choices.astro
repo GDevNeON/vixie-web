@@ -8,11 +8,13 @@ const {t}=copy(lang)
 <fieldset class:list={['platforms',group]}>
   <legend class="sr-only">{t('platform')}</legend>
   {platforms.map(os=><label>
-    <input type="radio" name={group} value={os} checked={os==='android'} />
+    <input type="radio" name={group} value={os} checked={os==='android'}
+      aria-labelledby={group+'-'+os+'-name'}
+      aria-describedby={group==='intro'?undefined:group+'-'+os+'-hint'} />
     <span class="choice-copy">
-      <span class="choice-name"><Icon name={os==='android'?'smartphone':'monitor'}/>{devices[os]}</span>
-      {group!=='intro'&&<span class="hint" data-status={group==='download'?os:undefined}>{group==='download'?t('unverified',os):t(os==='android'?'androidHint':'windowsHint')}</span>}
+      <span class="choice-name" id={group+'-'+os+'-name'}><Icon name={os==='android'?'smartphone':'monitor'}/>{devices[os]}</span>
+      {group!=='intro'&&<span class="hint" id={group+'-'+os+'-hint'} data-status={group==='download'?os:undefined}>{group==='download'?t('unverified',os):t(os==='android'?'androidHint':'windowsHint')}</span>}
     </span>
-    <span class="check"><Icon name="check"/>{group!=='intro'&&<span class="label">{t('selected')}</span>}</span>
+    <span class="check" aria-hidden="true"><Icon name="check"/>{group!=='intro'&&<span class="label">{t('selected')}</span>}</span>
   </label>)}
 </fieldset>

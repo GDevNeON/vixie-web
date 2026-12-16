@@ -39,6 +39,12 @@ export async function releases(){
     render()
     document.addEventListener('platformchange',render)
   }catch{
+    // A failed request leaves availability unknown, not a confirmed closure.
+    if(home){
+      const unknown=()=>{ home.textContent=labels[current()].unverified }
+      unknown()
+      document.addEventListener('platformchange',unknown)
+    }
     if(news)news.textContent=labels.newsError
   }
 }

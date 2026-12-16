@@ -21,10 +21,11 @@ const playback=['load','loading','cancel','preparing','ready','play','stop','res
     <h1 data-entrance="title"><span data-for="android">{t('androidTitle')}</span><span data-for="windows">{t('windowsTitle')}</span></h1>
     <p class="lead">{t('intro')}</p>
     <Choices lang={lang} group="intro"/>
-    <Actions lang={lang} home/>
-    <p class="label" aria-live="polite" id="availability">
-      {platforms.map(os=><span data-for={os}>{t('pending',os)}</span>)}
-    </p>
+    <Actions lang={lang} home>
+      <p class="label" aria-live="polite" aria-atomic="true" id="availability">
+        {platforms.map(os=><span data-for={os}>{t('pending',os)}</span>)}
+      </p>
+    </Actions>
   </div>
   <div class="hero-art"><Scene lang={lang} kind="wallpaper_dozing" hero/></div>
 </section>
