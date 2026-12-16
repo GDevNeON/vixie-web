@@ -1,0 +1,13 @@
+---
+import Utility from '@/components/phase/Utility.astro'
+import type {Locale} from '@/components/phase/content'
+
+export const prerender = true
+export function getStaticPaths() {
+  return (['en','vi'] as const).map(lang => ({params:{lang}, props:{lang}}))
+}
+
+interface Props {lang:Locale}
+const {lang} = Astro.props
+---
+<Utility lang={lang} page="404" errorKind="android" />

@@ -4,23 +4,81 @@ import {playback} from 'virtual:vixie-preview'
 import {devices, type Platform} from '../components/phase/content'
 
 const root=document.documentElement
-async function init(){
-// Keep the original missing URL and its HTTP status when the static host serves 404.html.
-if(document.body.hasAttribute('data-root-error') && /^\/vi(\/|$)/.test(location.pathname)){
-  try{
-    const response=await fetch('/vi/404/')
-    const doc=new DOMParser().parseFromString(await response.text(),'text/html')
-    if(doc.documentElement.lang==='vi' && doc.querySelector('[data-android-error]')){
-      root.lang='vi'
-      document.title=doc.title
-      document.body.replaceChildren(...doc.body.childNodes)
-      for(const meta of doc.head.querySelectorAll('meta[content]')){
-        const current=document.head.querySelector<HTMLMetaElement>(meta.hasAttribute('property')?'meta[property="'+meta.getAttribute('property')+'"]':'meta[name="'+meta.getAttribute('name')+'"]')
-        if(current && !current.media)current.content=meta.getAttribute('content')!
+// Static preview and hosts without localized error routing serve 404.html.
+// The bilingual shell is immediately usable. Only enhance an exact known,
+// same-origin recovery document, never the missing path or an input URL.
+const errorRoot = document.body.hasAttribute('data-root-error')
+const localePrefix = /^\/(en|vi)(?:\/|$)/.exec(location.pathname)?.[1]
+const missingAndroid = /^\/(?:en|vi)\/docs\/android(?:\/|$)/.test(location.pathname)
+
+async function localizeFallback() {
+  if (!errorRoot || !localePrefix || (localePrefix === 'en' && !missingAndroid)) return
+  const kind = missingAndroid ? 'android' : 'unknown'
+  const expected = new URL('/' + localePrefix + '/404/' + (missingAndroid ? 'android/' : ''), location.origin)
+  let interacted = document.activeElement !== document.body
+  const guard = new AbortController()
+  const mark = () => { interacted = true }
+  for (const event of ['pointerdown', 'keydown', 'focusin']) {
+    document.addEventListener(event, mark, { capture:true, signal:guard.signal })
+  }
+  const timeout = window.setTimeout(() => guard.abort(), 1500)
+  try {
+    const response = await fetch(expected, { mode:'same-origin', redirect:'error', signal:guard.signal })
+    if (interacted || response.redirected || response.url !== expected.href || !response.ok ||
+        !/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) return
+    const markup = await response.text()
+    if (interacted || markup.length > 100_000) return
+    const doc = new DOMParser().parseFromString(markup, 'text/html')
+    const main = doc.querySelector('main#main')
+    const surface = main?.querySelector<HTMLElement>('[data-error-document]')
+    const title = surface?.querySelector('h1')
+    const text = title?.textContent?.trim()
+    const exits = Array.from(surface?.querySelectorAll('a[href]') ?? [])
+    const prefix = '/' + localePrefix + '/'
+    if (doc.documentElement.lang !== localePrefix || doc.body.dataset.page !== '404' ||
+        doc.body.hasAttribute('data-root-error') || surface?.dataset.errorDocument !== localePrefix ||
+        surface?.dataset.errorKind !== kind || !text || doc.title !== text + ' | VixieAI' ||
+        !surface.querySelector('[data-error-reason]') || doc.querySelectorAll('h1').length !== 1 ||
+        !doc.querySelector('header.site-nav') || !doc.querySelector('footer#site_footer') ||
+        !doc.querySelector('#sheet') || !doc.querySelector('.action-slot > .action-bar') ||
+        exits.length !== 3 ||
+        exits[0].getAttribute('href') !== prefix + 'docs/' ||
+        exits[1].getAttribute('href') !== prefix ||
+        exits[2].getAttribute('href') !== prefix + 'download/?platform=android') return
+    // The static shell has no embedded browsing context. Its inert bootstrap
+    // scripts must never be inserted or independently run a second time.
+    doc.body.querySelectorAll('script,noscript').forEach(el => el.remove())
+    if (doc.body.querySelector('iframe,object,embed,base,meta,link,form,video,audio')) return
+    for (const el of doc.body.querySelectorAll('*')) {
+      for (const attr of el.attributes) {
+        if (/^on/i.test(attr.name) || attr.name === 'srcdoc' || attr.name === 'srcset') return
+        if (/^(?:src|srcset|href|xlink:href)$/i.test(attr.name) &&
+            !/^(?:\/(?!\/)[^\\]+|#[\w-]+)$/.test(attr.value)) return
       }
     }
-  }catch{/* Keep the server's recovery links when offline. */}
+    if (interacted) return
+    root.lang = localePrefix
+    document.title = doc.title
+    for (const query of ['meta[name=description]', 'meta[property="og:title"]',
+      'meta[property="og:description"]', 'meta[property="og:locale"]',
+      'meta[property="og:locale:alternate"]', 'meta[name="twitter:title"]',
+      'meta[name="twitter:description"]']) {
+      const value = doc.head.querySelector(query)?.getAttribute('content')
+      if (value) document.head.querySelector(query)?.setAttribute('content', value)
+    }
+    document.body.replaceChildren(...doc.body.childNodes)
+    document.body.removeAttribute('data-root-error')
+  } catch {
+    // Preserve the original bilingual shell on a network or document error.
+  } finally {
+    window.clearTimeout(timeout)
+    guard.abort()
+  }
 }
+
+async function init(){
+if (errorRoot && localePrefix && (localePrefix === 'vi' || missingAndroid)) await localizeFallback()
+const recovery = document.body.dataset.page === '404'
 const phone=matchMedia('(max-width:760px)')
 const theme=matchMedia('(prefers-color-scheme:dark)')
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
@@ -184,10 +242,16 @@ function setLinks(os:Platform){
       url.search = ''
       const topic = root.dataset.topic
       if (topic && topic !== 'general') url.searchParams.set('topic', topic)
-      url.pathname=location.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+a.lang)
-      if(url.pathname==='/'+a.lang)url.pathname+='/'
-      if(!url.pathname.startsWith('/'+a.lang+'/'))url.pathname='/'+a.lang+'/404/'
-      url.hash=location.hash
+      if (recovery) {
+        const android = missingAndroid || document.querySelector('[data-error-kind="android"]') !== null
+        url.pathname = '/' + a.lang + '/404/' + (android ? 'android/' : '')
+        url.hash = ''
+      } else {
+        url.pathname=location.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+a.lang)
+        if(url.pathname==='/'+a.lang)url.pathname+='/'
+        if(!url.pathname.startsWith('/'+a.lang+'/'))url.pathname='/'+a.lang+'/404/'
+        url.hash=location.hash
+      }
     }
     url.searchParams.set('platform',os)
     a.setAttribute('href',url.pathname+url.search+url.hash)
@@ -440,11 +504,6 @@ for(const type of ['pointerdown','keydown','focusin']) document.addEventListener
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) cancelFeedback() })
 addEventListener('hashchange',cancelFeedback)
 addEventListener('resize',cancelFeedback)
-const error=document.querySelector<HTMLElement>('[data-android-error]')
-if(error&&/\/docs\/.*android/i.test(location.pathname+location.search)){
-  error.textContent=error.dataset.androidError!
-  document.title=error.textContent+' | VixieAI'
-}
 let scheduledDock = 0
 let measureSlot = false
 let lastAction: HTMLElement | null = null
@@ -604,6 +663,10 @@ for (const link of languages) {
         event.defaultPrevented) return
     const url = new URL(link.href)
     if (url.origin !== location.origin) return
+    if (recovery) {
+      remember('locale', link.lang)
+      return
+    }
     event.preventDefault()
     const block = readingTarget(link)
     url.hash = block?.id ?? ''
@@ -626,14 +689,14 @@ const expectedParent = readingIndex ? 'part-' + (readingIndex[1] ?? readingIndex
 const fallback = expectedParent && field('parent') === expectedParent
   ? destinations.get(expectedParent) : undefined
 const destination = origin && incoming ? destinations.get(incoming) ?? fallback ?? main : undefined
-if (transient.some(key => arrival.searchParams.has(key))) {
+if (!recovery && transient.some(key => arrival.searchParams.has(key))) {
   for (const key of transient) arrival.searchParams.delete(key)
   if (destination) arrival.hash = destination.id
   if (arrival.searchParams.has('topic') && root.dataset.topic === 'general') arrival.searchParams.delete('topic')
   history.replaceState(history.state, '', arrival)
   setLinks(current())
 }
-if (origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
+if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
   const indexes = field('expanded')?.split(',') ?? []
   if (indexes.length <= disclosures.length && indexes.every((value,i) =>
       /^(0|[1-9]\d?)$/.test(value) && disclosures[+value] && (!i || +indexes[i-1] < +value))) {

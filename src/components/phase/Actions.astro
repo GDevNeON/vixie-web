@@ -6,6 +6,7 @@ interface Props {lang:Locale;home?:boolean}
 const {lang,home}=Astro.props
 const {t,link,other,otherName}=copy(lang)
 const target=Astro.url.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+other)
+const languageHref = /^\/404(?:\.html)?\/?$/.test(target) ? '/' + other + '/404/' : target
 const openMenu=useTranslations(lang)('burger.open.label')
 ---
 <div class="action-slot" data-motion-owner="A05">
@@ -18,7 +19,7 @@ const openMenu=useTranslations(lang)('burger.open.label')
       {t('compare')}<Icon name="arrow-down" />
     </a>}
     <a id="actions-language" class="lang-switch dock-language" data-motion-owner="A04"
-      href={target} lang={other} hreflang={other} data-language>{otherName}</a>
+      href={languageHref} lang={other} hreflang={other} data-language>{otherName}</a>
     <button id="actions-menu" class="icon-button dock-menu" data-motion-owner="A04" type="button"
       data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label={openMenu}><Icon name="menu"/></button>
   </div>

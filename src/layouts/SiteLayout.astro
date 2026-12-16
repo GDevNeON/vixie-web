@@ -110,10 +110,17 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
             if (link.hasAttribute('data-language')) {
               url.search = ''
               if (root.dataset.topic !== 'general') url.searchParams.set('topic', root.dataset.topic)
-              const path = location.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/' + link.lang)
-              url.pathname = path === '/' + link.lang ? path + '/' :
-                path.startsWith('/' + link.lang + '/') ? path : '/' + link.lang + '/404/'
-              url.hash = location.hash
+              if (document.body.dataset.page === '404') {
+                const android = /^\/(?:en|vi)\/docs\/android(?:\/|$)/.test(location.pathname) ||
+                  document.querySelector('[data-error-kind="android"]') !== null
+                url.pathname = '/' + link.lang + '/404/' + (android ? 'android/' : '')
+                url.hash = ''
+              } else {
+                const path = location.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/' + link.lang)
+                url.pathname = path === '/' + link.lang ? path + '/' :
+                  path.startsWith('/' + link.lang + '/') ? path : '/' + link.lang + '/404/'
+                url.hash = location.hash
+              }
             }
             url.searchParams.set('platform', os)
             link.setAttribute('href', url.pathname + url.search + url.hash)

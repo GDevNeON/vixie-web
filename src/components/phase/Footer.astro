@@ -5,6 +5,8 @@ import {copy,type Locale} from './content'
 interface Props {lang:Locale}
 const {lang}=Astro.props
 const {t,link,other,otherName}=copy(lang)
+const target=Astro.url.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+other)
+const languageHref = /^\/404(?:\.html)?\/?$/.test(target) ? '/' + other + '/404/' : target
 const groups = [
   ['product',['home','compare','try','download']],
   ['explore',['explore','updates']],
@@ -30,7 +32,7 @@ const groups = [
     <a href={link.privacy}>{t('privacy')}</a>
     <a href={link.terms}>{t('terms')}</a>
     <a id="footer-language" class="lang-switch" data-language lang={other} hreflang={other}
-      href={Astro.url.pathname.replace(/^\/(en|vi)/,'/'+other)}><Icon name="globe"/>{otherName}</a>
+      href={languageHref}><Icon name="globe"/>{otherName}</a>
   </div>
   <div class="signature" aria-hidden="true"><Wordmark class="wordmark" /></div>
 </footer>

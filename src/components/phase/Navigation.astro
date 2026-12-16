@@ -8,6 +8,7 @@ interface Props {lang:Locale;home:boolean}
 const {lang,home}=Astro.props
 const {t,link,other,otherName,nav}=copy(lang)
 const target=Astro.url.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+other)
+const languageHref = /^\/404(?:\.html)?\/?$/.test(target) ? '/' + other + '/404/' : target
 const openMenu=useTranslations(lang)('burger.open.label')
 const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_comparison':link[key]
 ---
@@ -18,7 +19,7 @@ const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_compar
       {nav.map(key=><a href={destination(key)} data-motion-owner="A04" class:list={{extra:key==='compare'||key==='explore'}}>{t(key)}</a>)}
     </nav>
     {home?<div class="utilities" data-motion-owner="A04">
-      <a id="mast-language" class="lang-switch" data-motion-owner="A04" href={target}
+      <a id="mast-language" class="lang-switch" data-motion-owner="A04" href={languageHref}
         lang={other} hreflang={other} data-language><Icon name="globe"/>{otherName}</a>
       <button id="mast-menu" class="icon-button" data-motion-owner="A04" type="button"
         data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label={openMenu}><Icon name="menu"/></button>
@@ -50,7 +51,7 @@ const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_compar
     <div class="sheet-actions" data-motion-owner="A06">
       <a id="sheet-download" class="primary" data-motion-owner="A05" data-download href={link.download}><Icon name="download"/>{t('download')}</a>
       <a id="sheet-language" class="lang-switch" data-motion-owner="A04" data-language
-        lang={other} hreflang={other} href={target}><Icon name="globe"/>{otherName}</a>
+        lang={other} hreflang={other} href={languageHref}><Icon name="globe"/>{otherName}</a>
     </div>
   </div>
 </dialog>

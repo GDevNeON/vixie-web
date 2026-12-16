@@ -5,10 +5,12 @@ import Scene from './Scene.astro'
 import Choices from './Choices.astro'
 import Icon from './Icon.astro'
 import '@/styles/utility.css'
-interface Props {lang:Locale;page:Exclude<Page,'home'|'reading'>;rootError?:boolean}
-const {lang,page,rootError}=Astro.props
+interface Props {lang:Locale;page:Exclude<Page,'home'|'reading'>;rootError?:boolean;errorKind?:'android'}
+const {lang,page,rootError,errorKind}=Astro.props
 const {t,link}=copy(lang)
-const title=t(({download:'downloadTitle',docs:'help',explore:'explore',demo:'try','coming-soon':'waiting','404':'notFound'} as const)[page])
+const androidError=page==='404' && errorKind==='android'
+const errorLocales:Locale[]=rootError ? ['en','vi'] : [lang]
+const title=t(({download:'downloadTitle',docs:'help',explore:'explore',demo:'try','coming-soon':'waiting','404':androidError?'androidMissing':'notFound'} as const)[page])
 // Permit a real lexical break at large text sizes, not an arbitrary
 // cut or a smaller zoom. Keep metadata and the accessible name unbroken.
 const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload') : title
@@ -85,11 +87,20 @@ const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload
       </div>
     </div>
   </section>}
-  {page==='404'&&<section class="utility message">
-    <h1 data-android-error={t('androidMissing')}>{title}</h1>
-    <p>{t('missing')}</p>
-    <a class="secondary" href={link.help}>{t('openHelp')}<Icon name="arrow-right"/></a>
-    <a class="secondary" href={link.home}>{t('back')}</a>
-    <a class="secondary" data-download href={link.download}>{t('download')}</a>
+  {page==='404'&&<section class="utility message error-recovery" data-motion-owner="A19"
+    data-error-document={lang} data-error-kind={androidError?'android':'unknown'}>
+    <h1>{title}</h1>
+    {errorLocales.map(locale => {
+      const {t:message,link:exit}=copy(locale)
+      return <div class="error-reason" lang={locale}>
+        {locale!==lang && <h2>{message('notFound')}</h2>}
+        <p data-error-reason>{message(androidError?'androidMissingBody':'missing')}</p>
+        <div class="release-actions">
+          <a class="secondary" href={exit.help}>{message('openHelp')}<Icon name="arrow-right"/></a>
+          <a class="secondary" href={exit.home}>{message('back')}</a>
+          <a class="secondary" data-download href={exit.download}>{message('download')}</a>
+        </div>
+      </div>
+    })}
   </section>}
 </SiteLayout>

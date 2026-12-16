@@ -37,7 +37,7 @@ const safeStatic = [
 ];
 const pages = [
   'index.html', '404.html',
-  ...locales.flatMap(lang => ['', '404/', 'coming-soon/', 'demo/', 'docs/', 'download/', 'explore/']
+  ...locales.flatMap(lang => ['', '404/', '404/android/', 'coming-soon/', 'demo/', 'docs/', 'download/', 'explore/']
     .map(route => lang + '/' + route + 'index.html')),
 ];
 const articles = locales.map(lang => lang + '/docs/reading/index.html');
