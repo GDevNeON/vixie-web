@@ -76,7 +76,8 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
         const theme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system'
         root.dataset.theme = theme
         root.classList.toggle('dark',theme==='dark'||(theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches))
-        const topic = query.get('topic')
+        const topic = /\/(?:vi|en)\/coming-soon\/?$/.test(location.pathname) && query.getAll('topic').length === 1
+          ? query.get('topic') : null
         root.dataset.topic = ['privacy','terms','creators'].includes(topic)?topic:'general'
       })()
     </script>
@@ -107,12 +108,16 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
             const url = new URL(link.href)
             if (url.origin !== location.origin) continue
             if (link.hasAttribute('data-language')) {
-              url.search = location.search
+              url.search = ''
+              if (root.dataset.topic !== 'general') url.searchParams.set('topic', root.dataset.topic)
+              const path = location.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/' + link.lang)
+              url.pathname = path === '/' + link.lang ? path + '/' :
+                path.startsWith('/' + link.lang + '/') ? path : '/' + link.lang + '/404/'
               url.hash = location.hash
             }
             url.searchParams.set('platform', os)
             link.setAttribute('href', url.pathname + url.search + url.hash)
-            if (label && link.hasAttribute('data-download')) link.setAttribute('aria-label', link.textContent.trim() + ' · ' + label)
+            if (label && link.hasAttribute('data-download') && !link.hasAttribute('data-closing-download')) link.setAttribute('aria-label', link.textContent.trim() + ' · ' + label)
           }
           if (!manual) return
           root.dataset.earlyChoice = os

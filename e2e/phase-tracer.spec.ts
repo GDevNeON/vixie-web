@@ -90,7 +90,7 @@ test('Cold root to VI to Android status and back without WebGL, optional media o
   await expect(page).toHaveURL('/vi/?platform=android');
   expect(await storedOS()).toBe('android');
   const download = page.locator(primary);
-  await expect(download).toHaveAccessibleName(/^Download.*Android/);
+  await expect(download).toHaveAccessibleName(vi['phase.download'] + ' · Android');
   await expect(download).toHaveAttribute('href', androidStatus);
   await expect(page.locator('#cost_and_download a[data-download]')).toHaveAttribute('href', androidStatus);
   const [statusFeed] = await Promise.all([page.waitForResponse(feed.href), download.click()]);

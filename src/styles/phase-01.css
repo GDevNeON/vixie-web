@@ -257,6 +257,22 @@ footer {border-top:1px solid var(--color-divider);padding-block:var(--space-sect
 .help summary {list-style:none;text-align:left;}
 .help summary::-webkit-details-marker {display:none;}
 .help details[open] summary .glyph {transform:rotate(180deg);}
+.help summary { gap:var(--space-2); }
+.help summary:is(:active,:focus-visible),
+.help section:is(:target,:focus-within) > h2 { text-decoration:underline 1px currentColor;text-underline-offset:var(--space-1); }
+.help details p { position:relative; }
+.help details p::before {
+  content:"";
+  position:absolute;
+  inset-block:var(--space-1);
+  inset-inline-start:calc(-1 * var(--space-2));
+  border-inline-start:1px solid var(--color-text);
+  transform-origin:top;
+  transition:transform var(--dur-hover) var(--ease);
+}
+@starting-style {
+  .help details[open] p::before { transform:scaleY(0); }
+}
 .help details a {width:fit-content;border-top:0;margin-top:var(--space-4)}
 @media(max-width:1199px) {
   .inside .extra {display:none}

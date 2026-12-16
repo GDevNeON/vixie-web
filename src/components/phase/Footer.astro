@@ -5,22 +5,60 @@ import {copy,type Locale} from './content'
 interface Props {lang:Locale}
 const {lang}=Astro.props
 const {t,link,other,otherName}=copy(lang)
-const groups=[['product',['home','compare','try','download']],['explore',['explore','updates']],['help',['guides','trouble','help']],['creation',['creator']]] as const
+const groups = [
+  ['product',['home','compare','try','download']],
+  ['explore',['explore','updates']],
+  ['help',['guides','trouble','help']],
+  ['creation',['creator']],
+] as const
 ---
-<footer id="site_footer" class="wrap">
+<footer id="site_footer" class="wrap" data-motion-owner="A21">
   <div class="support">
     <h2>{t('assistance')}</h2>
     <a class="secondary" href={link.trouble}>{t('trouble')}<Icon name="arrow-up-right"/></a>
   </div>
   <div class="footer-links">
-    {groups.map(([heading,keys])=><div>
-      <h3>{t(heading)}</h3>
-      {keys.map(key=><a data-download={key==='download'||undefined} href={link[key]}>{t(key)}</a>)}
-    </div>)}
+    {groups.map(([heading,keys]) => (
+      <div>
+        <h3>{t(heading)}</h3>
+        {keys.map(key => <a data-download={key==='download'||undefined} href={link[key]}>{t(key)}</a>)}
+      </div>
+    ))}
   </div>
   <div class="legal">
-    <h3>{t('policy')}</h3><a href={link.privacy}>{t('privacy')}</a><a href={link.terms}>{t('terms')}</a>
-    <a class="lang-switch" data-language lang={other} href={Astro.url.pathname.replace(/^\/(en|vi)/,'/'+other)}><Icon name="globe"/>{otherName}</a>
+    <h3>{t('policy')}</h3>
+    <a href={link.privacy}>{t('privacy')}</a>
+    <a href={link.terms}>{t('terms')}</a>
+    <a id="footer-language" class="lang-switch" data-language lang={other} hreflang={other}
+      href={Astro.url.pathname.replace(/^\/(en|vi)/,'/'+other)}><Icon name="globe"/>{otherName}</a>
   </div>
   <div class="signature" aria-hidden="true"><Wordmark class="wordmark" /></div>
 </footer>
+
+<style>
+  /* Use the available measure, including text zoom, not the viewport alone. */
+  footer { container:site-footer / inline-size; }
+  .support h2 { hyphens:auto; hyphenate-limit-chars:8 4 4; }
+  @container site-footer (width < 42rem) {
+    .footer-links { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  @container site-footer (width < 20rem) {
+    .footer-links { grid-template-columns:1fr; gap:var(--space-6); }
+    .footer-links h3 { margin-bottom:var(--space-2); }
+  }
+
+  footer :is(h2,h3) {
+    text-decoration:underline 1px transparent;
+    text-underline-offset:var(--space-1);
+    transition:text-decoration-color var(--dur-hover) var(--ease);
+  }
+  footer div:focus-within > :is(h2,h3),
+  footer a:is(:focus-visible,:active) { text-decoration:underline 1px currentColor; }
+  .legal, .signature { transition:border-color var(--dur-hover) var(--ease); }
+  .signature {
+    margin-top:var(--space-6);
+    padding-block:var(--space-4);
+    border-bottom:1px solid var(--color-divider);
+  }
+  .legal:focus-within, footer:focus-within .signature { border-color:currentColor; }
+</style>

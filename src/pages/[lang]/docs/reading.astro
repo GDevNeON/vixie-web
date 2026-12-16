@@ -2,42 +2,67 @@
 import SiteLayout from '@/layouts/SiteLayout.astro'
 import {copy, type Locale} from '@/components/phase/content'
 import {review} from 'virtual:vixie-media'
+
 export const prerender = true
-export function getStaticPaths(){
-  return review
-    ? ['vi','en'].map(lang=>({params:{lang}})) : []
+export function getStaticPaths() {
+  return review ? ['vi','en'].map(lang => ({params:{lang}})) : []
 }
-const lang=Astro.params.lang as Locale
-const vi=lang==='vi'
-const {t}=copy(lang)
-const title=vi?'Đưa nhân vật về màn hình của bạn':'Bring a character to your screen'
-const sections=vi?[
- ['Chọn thiết bị','Bạn muốn dùng hình nền trên điện thoại hay máy tính? Chọn Android nếu bạn chạm vào màn hình chính bằng ngón tay. Chọn Windows nếu bạn thường dùng chuột trên màn hình nền.','Khi chuyển giữa hai lựa chọn, hãy nhìn vào vị trí bàn tay bên trái nhân vật. Ngón tay bạn và con trỏ chuột đều hướng về cùng một điểm.'],
- ['Tìm khoảng trống','Hãy hình dung các biểu tượng bạn mở mỗi ngày. Nếu chúng thường nằm ở bên trái màn hình, chọn một cảnh có khoảng trời rộng ở bên trái và khuôn mặt ở bên phải.','Trong hình mô phỏng, ngọn hải đăng giúp bạn đối chiếu vị trí của bàn tay giữa hai khung hình. Hãy nhìn cả hàng biểu tượng ở phía dưới khi xem trên điện thoại.'],
- [t('articlePaths'),t('articlePathsBody'),t('articlePreview')],
- [t('articleResult'),t('articleResultBody'),'Đặt ngón tay hoặc con trỏ ở cạnh bàn tay nhân vật. Hãy để ý đôi mắt khi nhân vật thức dậy. Khi tiếp tục làm việc, bạn vẫn cần nhìn rõ những biểu tượng mình thường dùng.'],
- ['Khi không xem được cảnh','Bạn vẫn có thể đối chiếu hai ảnh tĩnh để biết điều gì xảy ra khi chạm. Nếu kết nối bị gián đoạn, chỉ thử tải lại khi bạn sẵn sàng.','Khi cần trợ giúp, ghi lại tên nền tảng và thao tác cuối cùng bạn thực hiện. Nếu chia sẻ ảnh màn hình, hãy che thông tin cá nhân và nội dung thông báo trước.']
-]:[
- ['Pick a device','Will you use the wallpaper on a phone or computer? Choose Android for a touch screen or Windows if you usually use a mouse on your desktop.','Look at the hand on the left of the character as you switch devices. Your fingertip and mouse pointer both approach the same point.'],
- ['Find room for your apps','Think about the apps you open every day. If most icons are on the left, look for open sky on that side and a face on the right.','Use the lighthouse to compare the position of the hand in the two simulated frames. On a phone, check the row of icons along the bottom too.'],
- [t('articlePaths'),t('articlePathsBody'),t('articlePreview')],
- [t('articleResult'),t('articleResultBody'),'Bring your finger or pointer to the edge of the character’s hand. Watch their eyes as they wake up. You should still be able to see your favorite apps when you return to work.'],
- ['If the scene will not play','Compare the two still images to see what happens when you touch the hand. If your connection drops, wait until you are ready to try the download again.','For help, make a note of your platform and the last action you took. Cover personal details and private notifications before sharing a screenshot.']
-]
+
+const lang = Astro.params.lang as Locale
+const {t} = copy(lang)
+const title = t('articleTitle')
+const sections = [
+  ['articleDevice','articleDeviceBody','articleGesture'],
+  ['articleSpace','articleSpaceBody','articleApps'],
+  ['articlePaths','articlePathsBody','articlePreview'],
+  ['articleResult','articleResultBody','articleSigns'],
+  ['articleHelp','articleCompare','articleSupport'],
+] as const
 ---
 <SiteLayout lang={lang} page="reading" title={title}>
-  <section class="utility reading">
-    <p class="label">{vi?'Bài mẫu nội bộ · Hướng dẫn chưa xác minh':'Internal reading sample · Unverified instructions'}</p>
+  <section class="utility reading" data-motion-owner="A20">
     <h1>{title}</h1>
-    {sections.map(([name,...paragraphs],i)=><section id={'part-'+i}>
-      <h2>{name}</h2>
-      {paragraphs.map((p,j)=><p id={'paragraph-'+i+'-'+j}>{p}</p>)}
-    </section>)}
+    <p class="label">{t('articleLabel')}</p>
+    {sections.map(([name,...paragraphs],i) => (
+      <section id={'part-'+i} aria-labelledby={'step-'+i}>
+        <h2 id={'step-'+i}>{t(name)}</h2>
+        {paragraphs.map((key,j) => <p id={'paragraph-'+i+'-'+j}>{t(key)}</p>)}
+      </section>
+    ))}
   </section>
 </SiteLayout>
+
 <style>
-  .reading {max-width:65ch;margin-inline:auto;}
-  .reading section {margin-top:var(--space-7);}
-  .reading h2 {font-size:var(--text-h3);letter-spacing:normal;font-weight:600;}
-  .reading p {margin-block:var(--space-4);}
+  .reading { max-width:65ch; margin-inline:auto; }
+  .reading h1 { margin-bottom:var(--space-4); hyphens:auto; hyphenate-limit-chars:8 4 4; }
+  .reading section {
+    margin-top:var(--space-7);
+    padding-top:var(--space-4);
+    border-top:1px solid var(--color-divider);
+    transition:border-color var(--dur-hover) var(--ease);
+  }
+  .reading h2 {
+    font:600 var(--text-h3)/1.4 var(--font-primary);
+    letter-spacing:normal;
+    margin-bottom:var(--space-4);
+  }
+  .reading p { position:relative; text-wrap:pretty; }
+  .reading p + p { margin-top:var(--space-4); }
+  .reading section:is(:focus-within,:has([data-reading-current])),
+  .reading:not(:has([data-reading-current])) section:is(:target,:has(:target)) {
+    border-color:currentColor;
+  }
+  .reading p::before {
+    content:"";
+    position:absolute;
+    inset-block:var(--space-1);
+    inset-inline-start:calc(-1 * var(--space-2));
+    border-inline-start:1px solid currentColor;
+    transform:scaleY(0);
+    transform-origin:top;
+    transition:transform var(--dur-hover) var(--ease);
+  }
+  .reading p:is(:focus,[data-reading-current])::before,
+  .reading:not(:has([data-reading-current])) p:target::before,
+  :global(main:focus-visible) .reading .label::before { transform:scaleY(1); }
 </style>

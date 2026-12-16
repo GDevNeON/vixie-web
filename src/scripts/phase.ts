@@ -32,7 +32,12 @@ const current=()=>root.dataset.os as Platform
 const anchors=all<HTMLAnchorElement>('a[href^="/"]')
 const openers=all<HTMLButtonElement>('[data-menu]')
 const arrival=new URL(location.href)
-const resume=arrival.searchParams.has('resume')
+const transient = ['resume','parent','menu','offset','expanded','read','readY']
+const fields = new URLSearchParams(arrival.search)
+function field(key: string) {
+  const values = fields.getAll(key)
+  return values.length === 1 ? values[0] : null
+}
 let reveals:ReturnType<typeof installReferenceReveals> | undefined
 const resetPlayback=playback(img=>{reveals?.settle(img);endSwap(img)})
 let opener = openers[0]
@@ -163,7 +168,9 @@ function setLinks(os:Platform){
   for(const a of anchors){
     const url=new URL(a.href)
     if(a.hasAttribute('data-language')){
-      url.search=location.search
+      url.search = ''
+      const topic = root.dataset.topic
+      if (topic && topic !== 'general') url.searchParams.set('topic', topic)
       url.pathname=location.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+a.lang)
       if(url.pathname==='/'+a.lang)url.pathname+='/'
       if(!url.pathname.startsWith('/'+a.lang+'/'))url.pathname='/'+a.lang+'/404/'
@@ -171,7 +178,7 @@ function setLinks(os:Platform){
     }
     url.searchParams.set('platform',os)
     a.setAttribute('href',url.pathname+url.search+url.hash)
-    if(a.hasAttribute('data-download'))a.setAttribute('aria-label',a.textContent!.trim()+' · '+devices[os])
+    if(a.hasAttribute('data-download') && !a.hasAttribute('data-closing-download'))a.setAttribute('aria-label',a.textContent!.trim()+' · '+devices[os])
   }
 }
 const slides=all<HTMLImageElement>('img[data-android]')
@@ -536,47 +543,131 @@ document.addEventListener('focusin', event => {
   clearBottom(target)
 })
 dock()
-const reading=[...document.querySelectorAll<HTMLElement>('main section[id],main li[id],main p[id],footer[id]')]
-const languages=all<HTMLAnchorElement>('[data-language]')
-const disclosures=all<HTMLDetailsElement>('details')
-for(const a of languages){
-  a.onclick=e=>{
-    if(e.ctrlKey||e.shiftKey||e.metaKey||e.altKey)return
-    remember('locale',a.lang)
-    const url=new URL(a.href)
-    const block=reading.filter(el=>el.id!=='wallpaper_intro' && el.getBoundingClientRect().top<=Math.min(innerHeight*.2,48)).at(-1)
-      ?? (location.hash ? document.getElementById(location.hash.slice(1)) : null)
-    url.hash=block?.id??''
-    url.searchParams.set('resume',String(languages.indexOf(a)))
-    url.searchParams.set('read',String(Math.round(block? -block.getBoundingClientRect().top : scrollY)))
-    const expanded=disclosures.flatMap((el,i)=>el.open?[i]:[])
-    if(expanded.length)url.searchParams.set('expanded',expanded.join(','))
-    if(sheet.open){
-      url.searchParams.set('menu',String(openers.indexOf(opener)))
-      url.searchParams.set('offset',String(sheet.scrollTop))
-    }
-    a.href=url.href
-  }
+// Resume from document landmarks, not a pixel depth or a selector supplied
+// by a URL. A translated paragraph rarely has the same number of lines.
+const main = document.querySelector<HTMLElement>('main#main')!
+const languages = all<HTMLAnchorElement>('a[data-language][id]')
+const disclosures = all<HTMLDetailsElement>('main details')
+const sections = all<HTMLElement>('main section[id],main li[id],main #releases')
+const lines = all<HTMLElement>('.reading :is(h2,p)[id]')
+const destinations = new Map([main, ...sections, ...lines].map(el => [el.id, el]))
+const origin = languages.find(link => link.id === field('resume'))
+const rememberedMenu = origin?.id === 'sheet-language'
+  ? openers.find(trigger => trigger.id === field('menu')) : undefined
+let lastLine: HTMLElement | undefined
+let readingFrame = 0
+function trackReading() {
+  readingFrame = 0
+  if (sheet.open) return
+  const line = lines.find(el => {
+    const rect = el.getBoundingClientRect()
+    return rect.bottom > 8 && rect.top <= 48
+  })
+  if (!line || lastLine === line) return
+  lastLine?.removeAttribute('data-reading-current')
+  line.setAttribute('data-reading-current','')
+  lastLine = line
 }
-if(resume){
-  const params=arrival.searchParams
-  const language=languages[Number(params.get('resume'))]
-  const trigger=params.has('menu') ? openers[Number(params.get('menu'))] : null
-  const offset=Number(params.get('offset'))
-  const read=Number(params.get('read'))
-  params.get('expanded')?.split(',').forEach(i=>{if(disclosures[+i])disclosures[+i].open=true})
-  for(const key of ['resume','menu','offset','read','expanded'])params.delete(key)
-  history.replaceState(history.state,'',arrival)
+if (lines.length) {
+  trackReading()
+  addEventListener('scroll', () => {
+    if (!readingFrame) readingFrame = requestAnimationFrame(trackReading)
+  }, { passive:true })
+}
+function readingTarget(link: HTMLAnchorElement) {
+  const explicit = destinations.get(location.hash.slice(1))
+  const atFoot = link.id === 'footer-language' && scrollY + innerHeight >= root.scrollHeight - 2
+  if (lines.length) {
+    trackReading()
+    if (atFoot) return lines.at(-1)
+    if (lastLine) return lastLine
+  }
+  // A header can be above the original paragraph. Returning to it to
+  // choose a language must not erase the active section or disclosure.
+  if (disclosures.some(el => el.open)) return destinations.get('troubleshooting') ?? explicit
+  if (scrollY < 2) return explicit
+  const here = sections.filter(el => el.getBoundingClientRect().top <= 48 && visible(el)).at(-1)
+  if (here && (here.id !== 'wallpaper_intro' || explicit === here)) return here
+  return explicit
+}
+for (const link of languages) {
+  link.addEventListener('click', event => {
+    if (event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey ||
+        event.defaultPrevented) return
+    const url = new URL(link.href)
+    if (url.origin !== location.origin) return
+    event.preventDefault()
+    const block = readingTarget(link)
+    url.hash = block?.id ?? ''
+    url.searchParams.set('resume', link.id)
+    const parent = block?.closest<HTMLElement>('.reading section[id]')
+    if (parent && parent !== block) url.searchParams.set('parent', parent.id)
+    const expanded = disclosures.flatMap((el, i) => el.open ? [i] : [])
+    if (expanded.length) url.searchParams.set('expanded', expanded.join(','))
+    if (link.id === 'sheet-language' && sheet.open) {
+      url.searchParams.set('menu', opener.id)
+      url.searchParams.set('offset', String(Math.max(0, Math.round(sheet.scrollTop))))
+    }
+    remember('locale', link.lang)
+    location.assign(url)
+  })
+}
+const incoming = arrival.hash.slice(1)
+const readingIndex = /^(?:paragraph-(\d+)-\d+|step-(\d+))$/.exec(incoming)
+const expectedParent = readingIndex ? 'part-' + (readingIndex[1] ?? readingIndex[2]) : null
+const fallback = expectedParent && field('parent') === expectedParent
+  ? destinations.get(expectedParent) : undefined
+const destination = origin && incoming ? destinations.get(incoming) ?? fallback ?? main : undefined
+if (transient.some(key => arrival.searchParams.has(key))) {
+  for (const key of transient) arrival.searchParams.delete(key)
+  if (destination) arrival.hash = destination.id
+  if (arrival.searchParams.has('topic') && root.dataset.topic === 'general') arrival.searchParams.delete('topic')
+  history.replaceState(history.state, '', arrival)
   setLinks(current())
-  addEventListener('pageshow',()=>{
-    const block=document.getElementById(arrival.hash.slice(1))
-    scrollTo(0,(block ? scrollY+block.getBoundingClientRect().top : 0)+read)
+}
+if (origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
+  const indexes = field('expanded')?.split(',') ?? []
+  if (indexes.length <= disclosures.length && indexes.every((value,i) =>
+      /^(0|[1-9]\d?)$/.test(value) && disclosures[+value] && (!i || +indexes[i-1] < +value))) {
+    for (const value of indexes) disclosures[+value].open = true
+  }
+  function restoreReading() {
+    if (destination) {
+      scrollTo(0, Math.max(0, scrollY + destination.getBoundingClientRect().top - 24))
+      trackReading()
+    }
     dock()
-    if(trigger){showMenu(trigger,false);sheet.scrollTop=offset}
-    language?.focus({preventScroll:true})
-    reveals=installReferenceReveals(true)
-  },{once:true})
-}else reveals=installReferenceReveals(earlyChoice)
+    const trigger = rememberedMenu && (visible(rememberedMenu) ? rememberedMenu : openers.find(visible))
+    if (trigger) {
+      showMenu(trigger, false)
+      const offset = field('offset') ?? ''
+      if (/^(0|[1-9]\d{0,4})$/.test(offset) && +offset <= 16384) sheet.scrollTop = +offset
+    }
+    const control = visible(origin!) ? origin : languages.find(visible)
+    if (control) {
+      const rect = control.getBoundingClientRect()
+      if (trigger || (rect.top >= 0 && rect.bottom <= innerHeight)) {
+        control.focus({ preventScroll:true })
+        if (trigger) {
+          const top = sheet.querySelector<HTMLElement>('.sheet-top')!.getBoundingClientRect().bottom
+          const bottom = sheet.getBoundingClientRect().bottom
+          if (rect.bottom > bottom - 6) sheet.scrollTop += Math.ceil(rect.bottom - bottom + 6)
+          else if (rect.top < top + 6) sheet.scrollTop -= Math.ceil(top + 6 - rect.top)
+        }
+      } else if (destination) {
+        // An offscreen footer must not steal the newly translated first line.
+        if (!destination.hasAttribute('tabindex')) {
+          destination.tabIndex = -1
+          destination.addEventListener('blur', () => destination.removeAttribute('tabindex'), { once:true })
+        }
+        destination.focus({ preventScroll:true })
+      }
+    }
+    reveals = installReferenceReveals(true)
+  }
+  if (document.readyState === 'complete') restoreReading()
+  else addEventListener('pageshow', restoreReading, { once:true })
+} else reveals = installReferenceReveals(earlyChoice)
 addEventListener('pagehide',()=>{
   history.replaceState({...history.state,readY:scrollY},'')
   cancelPictures()
