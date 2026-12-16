@@ -125,6 +125,7 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
           url.searchParams.set('platform', os)
           history.replaceState(history.state, '', url)
           try { localStorage.setItem('vixie.platform', os) } catch { /* The link carries it. */ }
+          root.dispatchEvent(new CustomEvent('vixie:early-platform', { detail:os }))
         }
         const choose = event => apply(event.currentTarget.value, true)
         for (const radio of radios) radio.addEventListener('change', choose)

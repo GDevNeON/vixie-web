@@ -69,7 +69,10 @@ async function switchTo(page: Page, link: Locator, lang: Locale, route: string, 
 
 async function documentCopy(page: Page, title: string) {
   const expected = title + ' | VixieAI';
-  await expect(page.locator('main h1')).toHaveText(title);
+  const heading = page.locator('main h1');
+  await expect(heading).toHaveAccessibleName(title);
+  // A discretionary typographic break must not alter the canonical title.
+  await expect.poll(async () => (await heading.textContent())?.replaceAll('\u00ad', '').trim()).toBe(title);
   await expect(page).toHaveTitle(expected);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', expected);
   await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', expected);

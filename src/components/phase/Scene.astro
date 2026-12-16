@@ -54,7 +54,11 @@ const seam = registration[kind]
       </span>}
   </div>
   <div class="image-fallback" data-motion-owner={hero ? 'A11' : undefined}>
-    <p>{t('imageError')} <span data-description>{androidAlt}</span></p>
+    <p>
+      <span data-image-status="unavailable">{t('imageError')}</span>
+      <span data-image-status="loading">{t('imageLoading')}</span>
+      <span data-description>{androidAlt}</span>
+    </p>
     <div class="fallback-actions">
       {kind !== 'wallpaper_applied' && <a class="secondary" href={link.setup}>{t('setupLink')}</a>}
       <a class="secondary" href={link.guides}>{t('seeGuide')}</a>
@@ -81,29 +85,51 @@ const seam = registration[kind]
       const picture = scene?.querySelector('img')
       const art = picture?.parentElement
       const fallback = scene?.querySelector('.image-fallback')
-      const os = scene?.dataset.picture
-      const source = os && picture?.dataset[os]
-      if (scene && picture && art && fallback instanceof HTMLElement && os && source) {
-        scene.dataset.pending = os
-        scene.setAttribute('aria-busy', 'true')
-        art.classList.remove('failed')
-        fallback.hidden = true
-        picture.onload = picture.onerror = () => {
+      const root = document.documentElement
+      if (scene && picture && art && fallback instanceof HTMLElement) {
+        const description = fallback.querySelector('[data-description]')
+        const begin = (os, changing) => {
+          if (os !== 'android' && os !== 'windows') return
+          const source = picture.dataset[os]
+          if (changing && scene.dataset.picture === os) return
           picture.onload = picture.onerror = null
-          if (scene.dataset.pending !== os || scene.dataset.picture !== os ||
-              document.documentElement.dataset.os !== os || picture.getAttribute('src') !== source) return
+          if (changing) picture.removeAttribute('src')
+          delete scene.dataset.ready
+          delete scene.dataset.unavailable
           delete scene.dataset.pending
           scene.removeAttribute('aria-busy')
-          if (picture.naturalWidth) {
-            scene.dataset.ready = os
-          } else {
-            scene.dataset.unavailable = os
-            art.classList.add('failed')
-            picture.removeAttribute('src')
-            fallback.hidden = false
+          scene.dataset.picture = os
+          picture.alt = picture.getAttribute('data-alt-' + os) || ''
+          if (description) description.textContent = picture.alt
+          art.classList.toggle('failed', !source || changing)
+          fallback.hidden = !!source && !changing
+          if (!source) return
+          scene.dataset.pending = os
+          scene.setAttribute('aria-busy', 'true')
+          picture.onload = picture.onerror = event => {
+            if (scene.dataset.pending !== os || scene.dataset.picture !== os ||
+                root.dataset.os !== os || picture.getAttribute('src') !== source || !picture.complete) return
+            if (event.type === 'load' && picture.currentSrc !== new URL(source, document.baseURI).href) return
+            picture.onload = picture.onerror = null
+            delete scene.dataset.pending
+            scene.removeAttribute('aria-busy')
+            if (picture.naturalWidth) {
+              scene.dataset.ready = os
+              art.classList.remove('failed')
+              fallback.hidden = true
+            } else {
+              scene.dataset.unavailable = os
+              art.classList.add('failed')
+              picture.removeAttribute('src')
+              fallback.hidden = false
+            }
           }
+          picture.src = source
         }
-        picture.src = source
+        const choose = event => begin(event.detail, true)
+        root.addEventListener('vixie:early-platform', choose)
+        root.addEventListener('vixie:ready', () => root.removeEventListener('vixie:early-platform', choose), { once:true })
+        begin(scene.dataset.picture, false)
       }
     }
   </script>}

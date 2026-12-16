@@ -4,19 +4,25 @@ import {copy,type Locale,type Page} from './content'
 import Scene from './Scene.astro'
 import Choices from './Choices.astro'
 import Icon from './Icon.astro'
+import '@/styles/utility.css'
 interface Props {lang:Locale;page:Exclude<Page,'home'|'reading'>;rootError?:boolean}
 const {lang,page,rootError}=Astro.props
 const {t,link}=copy(lang)
 const title=t(({download:'downloadTitle',docs:'help',explore:'explore',demo:'try','coming-soon':'waiting','404':'notFound'} as const)[page])
+// Permit a real lexical break at large text sizes, not an arbitrary
+// cut or a smaller zoom. Keep metadata and the accessible name unbroken.
+const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload') : title
 ---
 <SiteLayout lang={lang} page={page} title={title} rootError={rootError}>
-  {page==='download'&&<section class="utility downloads">
-    <div>
-      <h1>{title}</h1>
+  {page==='download'&&<section class="utility downloads release-page">
+    <div class="release-copy">
+      <h1 data-motion-owner="A19" aria-label={downloadHeading !== title ? title : undefined}>{downloadHeading}</h1>
       <Choices lang={lang} group="download"/>
-      <h3 id="releases">{t('updates')}</h3>
-      <p data-news aria-live="polite">{t('news')}</p>
-      <a class="secondary" href={link.setup}>{t('setupLink')}<Icon name="arrow-right"/></a>
+      <section class="release-note" aria-labelledby="releases" data-motion-owner="A19">
+        <h2 id="releases">{t('updates')}</h2>
+        <p data-news data-motion-owner="A10" aria-live="polite">{t('news')}</p>
+        <a class="secondary" href={link.setup}>{t('setupLink')}<Icon name="arrow-right"/></a>
+      </section>
     </div>
     <Scene lang={lang} kind="wallpaper_dozing" hero/>
   </section>}
@@ -36,7 +42,9 @@ const title=t(({download:'downloadTitle',docs:'help',explore:'explore',demo:'try
   </section>}
   {page==='explore'&&<section class="utility help">
     <h1>{title}</h1>
-    <section id="releases"><h2>{t('updates')}</h2><p data-news>{t('news')}</p>
+    <section class="release-note" id="releases" data-motion-owner="A19">
+      <h2>{t('updates')}</h2>
+      <p data-news data-motion-owner="A10" aria-live="polite">{t('news')}</p>
       <a class="secondary" id="download" data-download href={link.download}>{t('download')}<Icon name="arrow-right"/></a>
     </section>
     <section><h2>{t('product')}</h2>

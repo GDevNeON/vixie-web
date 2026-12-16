@@ -149,6 +149,9 @@ main:focus-visible .utility h1 {
   text-align:start;
 }
 .image-fallback [data-description] {display:block;margin-block-start:var(--space-2);max-width:52ch;}
+.image-fallback [data-image-status=loading],
+.scene[data-pending] .image-fallback [data-image-status=unavailable] {display:none;}
+.scene[data-pending] .image-fallback [data-image-status=loading] {display:inline;}
 .fallback-actions {display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-5);}
 .fallback-actions a {max-width:100%;text-align:start;text-wrap:balance;}
 .image-fallback:focus-within,.scene[data-pending] figcaption {border-color:var(--color-accent-text);}

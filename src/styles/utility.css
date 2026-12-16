@@ -1,0 +1,95 @@
+/* Keep the device name and its check on one baseline. Let the fact use
+   the full measure underneath, even for the longer unknown state. */
+.release-copy {
+  min-width:0;
+  container:release-copy / inline-size;
+}
+.release-copy .download {
+  display:grid;
+  min-inline-size:0;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--space-2);
+}
+.release-copy .download label {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) max-content;
+  align-items:start;
+  gap:var(--space-2);
+}
+.release-copy .choice-copy { display:contents; }
+.release-copy .choice-name { grid-area:1/1; }
+.release-copy .download .check {
+  grid-area:1/2;
+  white-space:nowrap;
+  align-self:center;
+}
+.release-copy .download .hint {
+  grid-area:2/1/3/-1;
+  margin:0;
+  text-wrap:pretty;
+}
+@container release-copy (width < 15rem) {
+  .release-copy .download label {
+    grid-template-columns:minmax(0,1fr);
+    padding:var(--space-4);
+  }
+  .release-copy .download .check { grid-area:3/1; }
+  .release-copy .choice-name { white-space:normal; }
+}
+
+/* Scene owns the decoded device. Frame that image, not a faster click on
+   another OS, so the launcher and its caption never change shape early. */
+.release-page > .scene {
+  justify-self:center;
+  width:100%;
+  max-width:48rem;
+}
+.release-page > .scene[data-picture=android] { max-width:min(24rem, max(18rem, 43svh)); }
+.release-page .scene[data-picture=android] .art { aspect-ratio:2/3; }
+.release-page .scene[data-picture=windows] .art { aspect-ratio:3/2; }
+.release-page .scene figcaption { text-align:start; }
+.release-page .scene .art:not(.failed) { width:100%; }
+.release-page .scene .image-fallback:not([hidden]) {
+  background:transparent;
+  border-block-end:1px solid var(--color-divider);
+  padding-inline:0;
+}
+.release-page .scene .fallback-actions a { margin-top:0; }
+.release-page:has(.download :focus-visible) .art { outline-color:var(--color-accent-text); }
+
+.release-copy .release-note { margin-top:var(--space-6); }
+.release-copy .release-note h2 {
+  font:600 var(--text-h3)/1.4 var(--font-primary);
+  letter-spacing:normal;
+  margin-bottom:var(--space-2);
+}
+.release-note [data-news] {
+  border-top:1px solid var(--color-divider);
+  padding-block-start:var(--space-2);
+  transition:border-color var(--dur-hover) var(--ease);
+}
+.release-note:is(:focus-within,:target) [data-news],
+.release-note h2:target + [data-news] { border-color:var(--color-accent-text); }
+.release-note .secondary:focus-visible { text-decoration-thickness:2px; }
+.release-note .secondary { max-width:100%; }
+.release-copy .release-note .secondary { margin-top:var(--space-2); }
+.help .release-note .secondary { margin-top:var(--space-stack); }
+
+/* The static URL cannot select a device. SiteLayout supplies both plain
+   route links; keep the two facts readable without a pretend selection. */
+html:not(.js) .release-page > .scene,
+html:not(.js) .release-page .download :is(input,legend,.check),
+html:not(.js) .release-page .download label::after { display:none; }
+html:not(.js) .release-page .release-copy {
+  grid-column:1/-1;
+  width:min(100%,42rem);
+  justify-self:center;
+}
+html:not(.js) .release-page .download label {
+  background:transparent;
+  border-color:var(--color-divider);
+  outline:none;
+  pointer-events:none;
+}
+html:not(.js) .release-page .download :is(.choice-name,.glyph) { color:inherit; }
+html:not(.js) .release-page .download .hint { text-decoration:none; }
