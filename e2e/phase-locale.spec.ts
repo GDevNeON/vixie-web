@@ -301,8 +301,6 @@ test('L.preference: modified language activation keeps native new-tab navigation
   const destination = new URL('/en/download/?platform=windows#releases', source);
   const expectedURL = (url: URL) => url.href === destination.href &&
     transient.every(key => !url.searchParams.has(key));
-  const requestDestination = new URL(destination.href);
-  requestDestination.hash = ''; // Fragments are not sent in HTTP requests.
   const link = page.locator('#actions-language');
   await expect(link).toHaveJSProperty('href', destination.href);
   await link.evaluate(el => {
@@ -312,7 +310,6 @@ test('L.preference: modified language activation keeps native new-tab navigation
 
   type Request = import('@playwright/test').Request;
   type Response = import('@playwright/test').Response;
-  type Route = import('@playwright/test').Route;
   const seen: string[] = [];
   const started = Date.now();
   const note = (event: string) => seen.push((Date.now() - started) + 'ms ' + event);
@@ -329,15 +326,6 @@ test('L.preference: modified language activation keeps native new-tab navigation
     note('page ' + tab.url());
     tab.on('framenavigated', frame => { if (frame === tab.mainFrame()) note('commit ' + frame.url()); });
   };
-  const routePattern = '**/en/download/**';
-  const passThrough = (route: Route) => {
-    const req = route.request();
-    if (!req.isNavigationRequest() || req.method() !== 'GET' || req.url() !== requestDestination.href) {
-      return route.fallback();
-    }
-    note('continue ' + req.url());
-    return route.continue();
-  };
 
   const capture = () => link.evaluate(el => {
     const event = Reflect.get(el, '__localeNativeClick') as MouseEvent | undefined;
@@ -352,7 +340,7 @@ test('L.preference: modified language activation keeps native new-tab navigation
   context.on('request', onRequest);
   context.on('response', onResponse);
   context.on('requestfailed', onFailure);
-  await context.route(routePattern, passThrough);
+  // Observe the native tab and network without enabling request interception.
   try {
     [target] = await Promise.all([
       context.waitForEvent('page', { timeout: 10_000 }),
@@ -384,7 +372,6 @@ test('L.preference: modified language activation keeps native new-tab navigation
     context.off('request', onRequest);
     context.off('response', onResponse);
     context.off('requestfailed', onFailure);
-    await context.unroute(routePattern, passThrough);
     for (const tab of tabs) await tab.close();
   }
 });
