@@ -6,6 +6,8 @@
  *   --self-test                          in-memory control and negatives
  */
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer, request } from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -173,6 +175,7 @@ const words = node => children(node, n => n.nodeName === '#text').map(n => n.val
 
 function checkPage(name, raw, audit) {
   const page = parse(raw);
+  if (name === '404.html' || /^(?:en|vi)\/404\/(?:android\/)?index\.html$/.test(name)) checkErrorPage(page, name);
   const [lang] = name.split('/');
   const t = dictionaries[lang];
   if (t) assert.equal(attr(tags(page, 'html')[0], 'lang'), lang, name + ': wrong language');
@@ -280,6 +283,202 @@ function scan(directory, review, art) {
   return { files: files.size, sha256: audit.digests, inlineSvg: Object.fromEntries(audit.inline), webp: audit.images.size };
 }
 
+// Pinned @astrojs/vercel 9.0.5, static Build Output API v3. Keep this
+// verification contract independent of the producer in astro.config.mjs.
+function expectedOutputRoutes() {
+  return [
+    { handle: 'filesystem' },
+    {
+      src: '^/_astro/(.*)$',
+      headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+      continue: true,
+    },
+    ...['en', 'vi'].flatMap(lang => [
+      { src: '^/' + lang + '/docs/android(?:/.*)?$', caseSensitive: true, dest: '/' + lang + '/404/android/index.html', status: 404 },
+      { src: '^/' + lang + '(?:/.*)?$', caseSensitive: true, dest: '/' + lang + '/404/index.html', status: 404 },
+    ]),
+    { src: '^/.*$', dest: '/404.html', status: 404 },
+  ];
+}
+
+function outputRouter(config, files) {
+  assert.equal(config.version, 3, 'Expected Vercel Build Output API v3');
+  assert.deepEqual(config.routes, expectedOutputRoutes(), 'Unexpected static Vercel routes or precedence');
+  const paths = new Map();
+  const add = (path, file) => {
+    assert(!paths.has(path), 'Ambiguous static path: ' + path);
+    paths.set(path, file);
+  };
+  for (const file of files) add('/' + file, file);
+  for (const file of files) {
+    if (file === 'index.html' || file.endsWith('/index.html')) {
+      const path = '/' + file.slice(0, -'index.html'.length);
+      add(path, file);
+      if (path !== '/') add(path.slice(0, -1), file);
+    }
+  }
+  const routes = config.routes.slice(1).map(rule => {
+    if (rule.dest) assert(paths.has(rule.dest), 'Missing audited error destination: ' + rule.dest);
+    return { ...rule, test: new RegExp(rule.src, rule.caseSensitive ? '' : 'i') };
+  });
+  return rawTarget => {
+    // Path only. Never decode or map a request pathname to an OS path.
+    const query = rawTarget.indexOf('?');
+    const path = query < 0 ? rawTarget : rawTarget.slice(0, query);
+    const exact = paths.get(path);
+    if (exact) return { status: 200, file: exact };
+    for (const rule of routes) {
+      if (rule.test.test(path) && !rule.continue) return { status: rule.status, file: paths.get(rule.dest) };
+    }
+    return { status: 404, file: '404.html' };
+  };
+}
+
+function checkErrorPage(page, file) {
+  const lang = file.startsWith('vi/') ? 'vi' : 'en';
+  const android = file.endsWith('/android/index.html');
+  const rootError = file === '404.html';
+  const sections = children(page, node => attr(node, 'data-error-document') !== undefined);
+  const mains = tags(page, 'main');
+  const headings = tags(page, 'h1');
+  const heading = dictionaries[lang][android ? 'phase.androidMissing' : 'phase.notFound'];
+  assert.equal(attr(tags(page, 'html')[0], 'lang'), lang, file + ': wrong error language');
+  const titles = tags(page, 'title');
+  assert.equal(titles.length, 1, file + ': expected one document title');
+  assert.equal(words(titles[0]), heading + ' | VixieAI', file + ': wrong error title');
+  assert.equal(mains.length, 1, file + ': expected one main landmark');
+  assert.equal(sections.length, 1, file + ': expected one recovery section');
+  assert(tags(mains[0], 'section').includes(sections[0]), file + ': recovery outside main');
+  assert.equal(attr(sections[0], 'data-error-document'), lang, file + ': wrong recovery locale');
+  assert.equal(attr(sections[0], 'data-error-kind'), android ? 'android' : 'unknown', file + ': wrong recovery kind');
+  assert.equal(headings.length, 1, file + ': expected one h1');
+  assert(tags(sections[0], 'h1').includes(headings[0]), file + ': heading outside recovery');
+  assert.equal(words(headings[0]), heading, file + ': wrong heading');
+  const reasons = children(sections[0], node => attr(node, 'data-error-reason') !== undefined);
+  assert.deepEqual(reasons.map(node => attr(node.parentNode, 'lang')), rootError ? ['en', 'vi'] : [lang], file + ': wrong reason locales');
+  for (const reason of reasons) {
+    const group = reason.parentNode;
+    const locale = attr(group, 'lang');
+    const t = dictionaries[locale];
+    assert.equal(words(reason), t[android ? 'phase.androidMissingBody' : 'phase.missing'], file + ': wrong reason');
+    const links = tags(group, 'a');
+    assert.deepEqual(links.map(link => attr(link, 'href')), ['/' + locale + '/docs/', '/' + locale + '/', '/' + locale + '/download/?platform=android'], file + ': wrong Help/Home/Download targets or order');
+    assert.deepEqual(links.map(words), [t['phase.openHelp'], t['phase.back'], t['phase.download']], file + ': wrong exit labels');
+  }
+}
+
+function outputRouteCases(image) {
+  const rootError = '404.html';
+  return [
+    ['/', 200, 'index.html'],
+    ['/favicon.svg', 200, 'favicon.svg'],
+    ['/' + image, 200, image],
+    ...['en', 'vi'].flatMap(lang => {
+      const localizedError = lang + '/404/index.html';
+      const androidError = lang + '/404/android/index.html';
+      return [
+        ['/' + lang + '/docs/', 200, lang + '/docs/index.html'],
+        ['/' + lang + '/404/', 200, localizedError],
+        ['/' + lang + '/404/android/', 200, androidError],
+        ['/' + androidError, 200, androidError],
+        ['/' + lang + '/docs/android/missing/', 404, androidError],
+        ['/' + lang + '/docs/android?bad=%zz&VIXIE_ROUTE_QUERY_CANARY', 404, androidError],
+        ['/' + lang + '/unknown/?target=/docs/android/&VIXIE_ROUTE_QUERY_CANARY', 404, localizedError],
+        ['/' + lang + '/docs/androidish/missing/', 404, localizedError],
+        ['/' + lang + '/docs/android%2Fmissing/', 404, localizedError],
+        ['/' + lang + '/docs/%zz/', 404, localizedError],
+        ['/' + lang + '/docs/reading/', 404, localizedError],
+        ['/' + lang + '/VIXIE_ROUTE_PATH_CANARY' + 'x'.repeat(2048), 404, localizedError],
+      ];
+    }),
+    ...['/unknown/', '/fr/docs/android/missing/', '/vietnam/', '/EN/', '//vi/docs/android/missing/',
+      '/_astro/missing.js', '/%76i/docs/android/missing/', '/%2fvi/404/index.html',
+      '/en%5c404%5cindex.html'].map(path => [path, 404, rootError]),
+    ['/vi/%2e%2e/404.html', 404, 'vi/404/index.html'],
+  ];
+}
+
+function routeSelfTest() {
+  const image = '_astro/vixie_wordmark.fixture.svg';
+  const checks = outputRouteCases(image);
+  const files = [...new Set(checks.map(([, , file]) => file))];
+  const config = { version: 3, routes: expectedOutputRoutes() };
+  const route = outputRouter(config, files);
+  for (const [target, status, file] of checks)
+    assert.deepEqual(route(target), { status, file }, 'Route fixture: ' + target.slice(0, 120));
+  const corruptions = [
+    ['fallback before localized', routes => routes.splice(2, 0, routes.pop())],
+    ['200 error rewrite', routes => { routes[2].status = 200; }],
+    ['redirect', routes => { routes[2].headers = { Location: 'https://example.invalid/' }; }],
+    ['no filesystem', routes => routes.shift()],
+    ['locale swapped', routes => { routes[2].dest = routes[4].dest; }],
+    ['case-insensitive locale', routes => { delete routes[3].caseSensitive; }],
+    ['general before Android', routes => { [routes[2], routes[3]] = [routes[3], routes[2]]; }],
+  ];
+  for (const [label, corrupt] of corruptions) {
+    const clone = structuredClone(config);
+    corrupt(clone.routes);
+    assert.throws(() => outputRouter(clone, files), /Unexpected static Vercel routes/, label);
+  }
+  assert.throws(() => outputRouter(config, files.filter(file => file !== 'vi/404/index.html')),
+    /Missing audited error destination/, 'missing dest file');
+  return ['static route precedence', ...corruptions.map(([label]) => label), 'missing dest file'];
+}
+
+function getOutputResponse(port, target) {
+  return new Promise((resolve, reject) => {
+    // Explicit options preserve raw encoded targets; fetch(URL) normalizes some.
+    const req = request({ host: '127.0.0.1', port, path: target, agent: false }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, bytes: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.setTimeout(5_000, () => req.destroy(new Error('Local output probe timed out')));
+    req.end();
+  });
+}
+
+async function probeOutputRoutes(staticDir, audited, route) {
+  const image = Object.keys(audited.sha256).find(file => /^_astro\/vixie_wordmark\.[\w-]+\.svg$/.test(file));
+  assert(image, 'Missing emitted wordmark for asset control');
+  const cases = outputRouteCases(image);
+  const fixtures = new Map();
+  for (const file of new Set(cases.map(([, , file]) => file))) {
+    assert(Object.hasOwn(audited.sha256, file), 'Probe expected unaudited file: ' + file);
+    const bytes = readFileSync(join(staticDir, file));
+    assert.equal(hash(bytes), audited.sha256[file], 'Probe file changed after audit: ' + file);
+    fixtures.set(file, bytes);
+  }
+  const type = file => file.endsWith('.svg') ? 'image/svg+xml' : 'text/html; charset=utf-8';
+  const server = createServer((req, res) => {
+    const { status, file } = route(req.url ?? '/');
+    const bytes = fixtures.get(file);
+    if (req.method !== 'GET' || !bytes) return res.writeHead(500).end();
+    res.writeHead(status, { 'content-type': type(file), 'content-length': bytes.length }).end(bytes);
+  });
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
+  try {
+    const { port } = server.address();
+    for (const [target, status, file] of cases) {
+      const result = await getOutputResponse(port, target);
+      const label = 'Local output model ' + target.slice(0, 120);
+      assert.equal(result.status, status, label + ': wrong status');
+      assert.equal(result.headers['content-type'], type(file), label + ': wrong content type');
+      assert.equal(result.headers.location, undefined, label + ': unexpected redirect');
+      assert.equal(result.headers['content-disposition'], undefined, label + ': unexpected download');
+      assert.equal(hash(result.bytes), audited.sha256[file], label + ': wrong audited response bytes');
+      assert(!/VIXIE_ROUTE_(?:PATH|QUERY)_CANARY/.test(result.bytes.toString('utf8')), label + ': target echoed');
+    }
+    return { scope: 'local raw HTTP model, not live Vercel', cases: cases.length };
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
 function marker(file) {
   const stat = lstatSync(file, { bigint: true, throwIfNoEntry: false });
   return stat ? [stat.ino, stat.mtimeNs, stat.ctimeNs].join(':') : null;
@@ -290,7 +489,7 @@ function outputMarkers() {
     .map(name => [name, marker(join(root, name))]));
 }
 
-async function inspect(mode, previous) {
+async function inspect(mode, previous, probe = false) {
   const review = mode === 'review';
   const deployed = !review && mode !== 'default';
   const art = review ? await expectedArt() : new Map();
@@ -311,11 +510,12 @@ async function inspect(mode, previous) {
       assert(file === 'config.json' || file.startsWith('static/'), 'Unexpected adapter output: ' + file);
     const config = readFileSync(join(adapter, 'config.json'), 'utf8');
     const parsed = JSON.parse(config);
-    assert(parsed.version === 3 && Array.isArray(parsed.routes) && parsed.routes.some(rule => rule.handle === 'filesystem'),
-      'No static filesystem route in Vercel config');
     checkText('config.json', config, { review: false, inline: new Map() });
     report.configSha256 = hash(config);
-    const served = scan(join(adapter, 'static'), false, art);
+    const staticDir = join(adapter, 'static');
+    const served = scan(staticDir, false, art);
+    const route = outputRouter(parsed, Object.keys(served.sha256));
+    if (probe) report.routeProbe = await probeOutputRoutes(staticDir, served, route);
     if (report.roots.dist) assert.deepEqual(served.sha256, report.roots.dist.sha256, 'Adapter tree differs from dist');
     report.roots['.vercel/output/static'] = served;
   } else if (previous) {
@@ -345,7 +545,7 @@ function selfTest(onDisk = false) {
     ['altered favicon', 'favicon.ico', 'synthetic', /Static content altered/],
     ['draft installer', 'index.html', '<a href="/download/app.apk">Download</a>', /installer URL/],
   ];
-  const passed = [];
+  const passed = routeSelfTest();
   try {
     for (const [label, name, input, rejection] of fixtures) {
       const audit = { review: false, inline: new Map(), digests: {}, files: new Set([name]) };
@@ -391,7 +591,7 @@ async function buildAndCheck(mode, flags, label = mode) {
   });
   if (child.error) throw child.error;
   assert.equal(child.status, 0, label + ': Astro build failed' + (child.signal ? ' (' + child.signal + ')' : ''));
-  const report = await inspect(mode, previous);
+  const report = await inspect(mode, previous, true);
   writeFileSync(join(evidence, label + '.json'), JSON.stringify(report, null, 2) + '\n');
   console.log('[output] PASS ' + label + ': ' + Object.keys(report.roots).join(', '));
 }

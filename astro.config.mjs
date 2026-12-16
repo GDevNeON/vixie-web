@@ -1,5 +1,6 @@
 // @ts-check
 import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -148,6 +149,36 @@ function publicTree() {
   return relative;
 }
 
+// The adapter has written Build Output API v3 before later build:done hooks.
+// Generate only the four additional error routes for its known static shape.
+/** @type {import('astro').AstroIntegration} */
+const localizedStaticErrors = {
+  name: 'vixie:localized-static-errors',
+  hooks: {
+    'astro:build:done': ({ dir }) => {
+      const file = new URL('./.vercel/output/config.json', import.meta.url);
+      const output = JSON.parse(readFileSync(file, 'utf8'));
+      const fallback = { src: '^/.*$', dest: '/404.html', status: 404 };
+      const baseline = [
+        { handle: 'filesystem' },
+        { src: '^/_astro/(.*)$', headers: { 'cache-control': 'public, max-age=31536000, immutable' }, continue: true },
+        fallback,
+      ];
+      assert.equal(output.version, 3, 'Unexpected Vercel build output version');
+      assert.deepEqual(output.routes, baseline, 'Unexpected Vercel static routing shape');
+      const misses = ['en', 'vi'].flatMap(lang => [
+        { src: '^/' + lang + '/docs/android(?:/.*)?$', caseSensitive: true, dest: '/' + lang + '/404/android/index.html', status: 404 },
+        { src: '^/' + lang + '(?:/.*)?$', caseSensitive: true, dest: '/' + lang + '/404/index.html', status: 404 },
+      ]);
+      for (const { dest } of [...misses, fallback]) {
+        assert(lstatSync(new URL(dest.slice(1), dir)).isFile(), 'Missing static error document: ' + dest);
+      }
+      output.routes = [...baseline.slice(0, -1), ...misses, fallback];
+      writeFileSync(file, JSON.stringify(output, null, '\t') + '\n');
+    },
+  },
+};
+
 // https://astro.build/config
 export default defineConfig({
   site: process.env.VERCEL_URL ? 'https://' + process.env.VERCEL_URL : 'http://localhost:4321',
@@ -164,7 +195,7 @@ export default defineConfig({
     },
   },
 
-  integrations: [react(), mdx(), phaseMedia],
+  integrations: [react(), mdx(), phaseMedia, ...(deployment ? [localizedStaticErrors] : [])],
 
   vite: {
     plugins: [tailwindcss()]
