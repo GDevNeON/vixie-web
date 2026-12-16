@@ -81,6 +81,7 @@ const registry = {
     .scene .pointer, .scene .pointer .glyph, .scene .chat-shape, .scene .chat-shape .glyph`,
   A14: '.playback, .playback .play-actions, .playback button, .playback .glyph, .playback [data-size], .playback [data-item-name], .art .reaction',
   A15: '.scene .image-fallback p, .scene .image-fallback [data-description], .playback :is(progress,output,[role=status],[data-message],[data-stage])',
+  A19: '.utility > h1, .release-copy > h1, .downloads > div > h1, .error-reason, .error-reason :is(h2,p,a,.glyph), .waiting-reason, .waiting-reason :is(p,a,.glyph)',
   A20: '.help, .help :is(h1, h2, details, summary, .glyph, p, a), .reading :is(h1, h2, p)',
   A21: '#site_footer, #site_footer :is(h2, h3, a, .support, .legal, .signature, .wordmark)',
   A17: '#wallpaper_setup :is(h2, .setup-title, ol, li, h3, li p, a, .setup-result, .lead)',
@@ -164,6 +165,15 @@ export function installReferenceReveals(resuming = false, root = document) {
           play(strip, 'cmyk-' + index, 'translateY(4px)', 380 + index * 40, 160)
         })
       }
+    }
+  }
+
+  const utility = root.querySelector<HTMLElement>('main#main > .utility')
+  if (utility && !utility.dataset.revealPlayed) {
+    mark(utility)
+    if (!restore && !scrollY && !still() && (!root.activeElement || root.activeElement === root.body)) {
+      const title = utility.querySelector<HTMLElement>('h1')
+      if (title) play(title, 'utility-heading', 'translateY(2px)', 0, 180)
     }
   }
 

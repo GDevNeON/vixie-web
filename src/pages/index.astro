@@ -31,12 +31,12 @@ const locales = ['vi', 'en'] as const;
     </script>
   </head>
   <body class="locale-root">
-  <main class="wrap locale-chooser" id="main">
-    <h1><span class="sr-only">VixieAI</span><span class="brand" aria-hidden="true"><Wordmark /></span></h1>
-    <p class="prompt">
+  <main class="wrap locale-chooser" id="main" data-motion-owner="A01">
+    <h1 data-motion-owner="A03"><span class="sr-only">VixieAI</span><span class="brand" aria-hidden="true"><Wordmark /></span></h1>
+    <p class="prompt" data-motion-owner="A08">
       {locales.map(lang => <span lang={lang}>{ui[lang]['phase.chooseLanguage']}</span>)}
     </p>
-    <div class="locale-links">
+    <div class="locale-links" data-motion-owner="A02">
       {locales.map(lang => (
         <p lang={lang}>
           <a class="secondary" href={`/${lang}/`} lang={lang} hreflang={lang}>{languages[lang]}</a>
@@ -81,6 +81,8 @@ const locales = ['vi', 'en'] as const;
     border-block-start: 1px solid var(--color-divider);
   }
   .locale-links p:last-child { border-block-end: 1px solid var(--color-divider); }
+  .locale-links p:focus-within { border-block-start-color: var(--color-accent-text); }
+  .locale-links a:focus-visible { text-decoration-thickness: 2px; }
   .prompt span, .locale-links a { text-wrap: balance; }
   .locale-links a { justify-self: start; text-align: start; }
   .locale-links a:first-child { font-weight: 600; }

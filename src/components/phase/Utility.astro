@@ -81,6 +81,13 @@ const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload
       <p data-topic-copy="creators">{t('creatorsWait')}</p>
       <p data-topic-copy="terms">{t('termsWait')}</p>
       <p data-topic-copy="privacy">{t('privacyWait')}</p>
+      <noscript>
+        <ul class="waiting-topics">
+          <li>{t('creatorsWait')}</li>
+          <li>{t('termsWait')}</li>
+          <li>{t('privacyWait')}</li>
+        </ul>
+      </noscript>
       <div class="release-actions">
         <a class="secondary" href={link.help}>{t('openHelp')}<Icon name="arrow-right"/></a>
         <a class="secondary" data-download href={link.download}>{t('download')}</a>

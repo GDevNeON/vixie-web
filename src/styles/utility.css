@@ -139,3 +139,46 @@ html:not(.js) .release-page .download label {
 }
 html:not(.js) .release-page .download :is(.choice-name,.glyph) { color:inherit; }
 html:not(.js) .release-page .download .hint { text-decoration:none; }
+
+/* A19: anchor recovery copy and leave the native exits in reading order. */
+.error-recovery .error-reason {
+  max-inline-size:65ch;
+  border-block-start:1px solid var(--color-divider);
+  padding-block-start:var(--space-2);
+  transition:border-block-start-color var(--dur-hover) var(--ease);
+}
+.error-recovery .error-reason:focus-within { border-block-start-color:var(--color-accent-text); }
+.error-recovery [data-error-reason] { text-wrap:pretty; }
+.error-recovery .error-reason + .error-reason { margin-block-start:var(--space-6); }
+.error-recovery .error-reason > h2 {
+  margin-block-end:var(--space-2);
+  font:600 var(--text-body)/1.5 var(--font-primary);
+  letter-spacing:normal;
+}
+.error-recovery .release-actions { row-gap:var(--space-2); }
+.error-recovery .release-actions a.secondary {
+  margin:0;
+  justify-content:flex-start;
+  scroll-margin-block:var(--space-2);
+}
+.error-recovery .release-actions a.secondary:focus-visible { text-decoration-thickness:2px; }
+
+@media (max-width:760px) {
+  /* Lend only the trailing gutter to the long VI title. Keep room for
+     the 2px focus ring with its 4px offset, including after Skip. */
+  .error-recovery:lang(vi)[data-error-kind=android] > h1 {
+    margin-inline-end:calc(var(--space-2) - var(--space-gutter));
+  }
+  .error-recovery .release-actions {
+    flex-direction:column;
+    align-items:flex-start;
+  }
+}
+
+/* Without scripts, expose the known pending topics without implying selection. */
+.waiting-page .waiting-topics {
+  list-style:disc;
+  margin-block:var(--space-2) 0;
+  padding-inline-start:var(--space-5);
+}
+.waiting-page .waiting-topics li + li { margin-block-start:var(--space-1); }
