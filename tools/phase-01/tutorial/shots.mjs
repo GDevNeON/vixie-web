@@ -135,3 +135,95 @@ export function advance(state, target, item) {
   if (state === 'detail' && item === wallpaper && target === 'open-apply') return 'apply';
   throw Error('Unverified transition');
 }
+
+// Independent source-only pilot. The Character comparison remains a separate still study.
+export const fps = 30;
+export const endFrame = 465;
+export const pilotCopy = Object.freeze({
+  en: {
+    name: 'Wallpaper setup', simulation: 'SIMULATED EXAMPLE',
+    credit: 'App route crop · No device changes',
+    boundary: 'Device confirmation and results are not shown.',
+    cropNote: 'The preview shows the app route only. Desktop sidebar and mobile bottom navigation are outside the crop.',
+    target: ['Preview the intended wallpaper.', 'Sea Glass is a synthetic target sample, not an installed wallpaper.'],
+    library: ['Select Sea Glass in Library.', 'Choose the wallpaper tile, not its heart.'],
+    preview: ['Check the Sea Glass preview.', 'Detail shows the selected wallpaper, still inactive.'],
+    action: ['Select “Apply wallpaper”.', 'This opens the Apply screen. It does not activate the wallpaper.'],
+    android: ['Stop before applying.', 'The Android mock stops at Apply. The device picker and home screen result aren’t shown.'],
+    windows: ['Stop before enabling.', 'The Windows mock stops at Apply. “ENABLE WALLPAPER” and desktop results aren’t demonstrated.'],
+    play:'Play', pause:'Pause', replay:'Replay', next:'Next scene', frame:'Frame', scenes:'Scenes',
+    transcript:'Storyboard & transcript', tracer:'Interactive Library example', companion:'Separate Companion example',
+    static:'Playback is off with reduced motion. Use the scene buttons or frame slider.',
+    inert:'Preview only. Use the player controls to move between scenes.',
+    previewRegion:'Selected scene preview', returnToControls:'Back to playback controls',
+    inspect:'Inspect at 1:1', exitInspect:'Exit inspection', inspectHint:'Swipe or use the arrow keys to pan. Choose Exit inspection or press Escape.',
+    source:'Source', variant:'Choose platform and language',
+  },
+  vi: {
+    name: 'Thiết lập hình nền', simulation: 'VÍ DỤ MÔ PHỎNG',
+    credit: 'Khung nội dung ứng dụng · Không thay đổi thiết bị',
+    boundary: 'Không mô phỏng bước xác nhận hay kết quả.',
+    cropNote: 'Khung chỉ hiển thị nội dung màn hình, không gồm thanh bên trên desktop hay thanh điều hướng dưới trên điện thoại.',
+    target: ['Xem hình nền mẫu.', 'Sea Glass là hình nền minh họa, chưa được cài đặt.'],
+    library: ['Chọn Sea Glass trong Library.', 'Chọn ô hình nền, không chọn trái tim.'],
+    preview: ['Kiểm tra bản xem trước Sea Glass.', 'Detail giữ nguyên hình nền đã chọn. Hình nền chưa hoạt động.'],
+    action: ['Chọn “Apply wallpaper”.', 'Thao tác này mở màn hình Apply, chưa áp dụng hình nền.'],
+    android: ['Dừng trước khi áp dụng.', 'Ví dụ Android dừng ở Apply, không hiển thị hộp thoại thiết bị hay kết quả trên màn hình chính.'],
+    windows: ['Dừng trước khi bật hình nền.', 'Ví dụ Windows dừng ở Apply, không thao tác “ENABLE WALLPAPER” hay hiển thị kết quả trên desktop.'],
+    play:'Phát', pause:'Tạm dừng', replay:'Phát lại', next:'Cảnh tiếp', frame:'Khung hình', scenes:'Các cảnh',
+    transcript:'Bảng phân cảnh và lời dẫn', tracer:'Ví dụ Library tương tác', companion:'Ví dụ Companion riêng',
+    static:'Bạn đang dùng chế độ giảm chuyển động. Chọn cảnh hoặc khung hình để xem.',
+    inert:'Chỉ xem trước. Dùng bộ điều khiển để đổi cảnh.',
+    previewRegion:'Xem trước cảnh đã chọn', returnToControls:'Quay lại bộ điều khiển',
+    inspect:'Xem ở tỷ lệ 1:1', exitInspect:'Thoát xem chi tiết', inspectHint:'Vuốt hoặc dùng phím mũi tên để di chuyển. Chọn Thoát xem chi tiết hoặc nhấn Escape.',
+    source:'Mã nguồn', variant:'Chọn nền tảng và ngôn ngữ',
+  },
+});
+
+/**
+ * @typedef {'android'|'windows'} Platform
+ * @typedef {'target'|'library'|'preview'|'action'|'apply'} PilotID
+ * @typedef {Omit<Cue, 'id'|'predecessor'|'nextState'|'platform'> &
+ * {id:PilotID, predecessor:PilotID|null, nextState:PilotID|null, platform:Platform}} PilotCue
+ */
+
+const pilotOrder = /** @type {const} */ (['target','library','preview','action','apply']);
+const boundaries = [0,75,210,345,414,endFrame];
+
+/** @param {Platform} platform @param {Locale} locale @returns {PilotCue[]} */
+export function pilotShots(platform, locale) {
+  if (!['android','windows'].includes(platform) || !Object.hasOwn(pilotCopy, locale)) throw Error('Unknown pilot variant');
+  const spec = {
+    target: [sources.card, 'target', null, null, 'mock'],
+    library: [sources.library, 'library', 'select-wallpaper', 203, 'source'],
+    preview: [sources.detail,'preview',null,null,'source'],
+    action: [sources.action,'action','open-apply',407,'source'],
+    apply: [sources.apply,platform,null,null,'source'],
+  };
+  return pilotOrder.map((id, index) => {
+    const [sourceWidget, cueKey, targetId, actionFrame, evidenceLevel] = spec[id];
+    return {
+      id, predecessor: pilotOrder[index - 1] ?? null, nextState: pilotOrder[index + 1] ?? null,
+      platform, locale, buildRef, sourceWidget, cueKey, transcriptKey: cueKey,
+      evidenceLevel, visualRights:'synthetic-only', startFrame:boundaries[index], endFrame:boundaries[index+1],
+      targetId, actionFrame, claim:pilotCopy[locale][cueKey][1], fallback:'storyboard', itemId:wallpaper.id,
+    };
+  });
+}
+
+/** @param {PilotCue[]} sheet */
+export function validatePilot(sheet) {
+  const expected = pilotShots(sheet[0]?.platform, sheet[0]?.locale);
+  if (expected.length !== sheet.length) throw Error('Unsupported pilot route length');
+  for (const [i, shot] of sheet.entries()) {
+    const keys = Object.keys(expected[i]);
+    if (!shot || Object.keys(shot).length !== keys.length) throw Error('Invalid pilot cue schema');
+    for (const key of keys) {
+      if (!Object.hasOwn(shot,key) || shot[key] !== expected[i][key]) throw Error('Invalid pilot ' + key);
+    }
+    const lines = pilotCopy[shot.locale][shot.cueKey];
+    if (lines.length !== 2 || lines.some(line => !line.trim())) throw Error('Missing pilot translation');
+    if (shot.targetId !== null && !(shot.actionFrame >= shot.startFrame && shot.actionFrame < shot.endFrame)) throw Error('Invalid action cue');
+  }
+  return sheet;
+}

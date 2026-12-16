@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { once } from 'node:events';
 import { chromium } from '@playwright/test';
-import { advance, buildRef, character, copy, shots, sources, validate, wallpaper } from './shots.mjs';
+import { advance, buildRef, character, copy, pilotCopy, pilotShots, shots, sources, validate, validatePilot, wallpaper } from './shots.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
@@ -15,6 +15,8 @@ const files = new Map([
   ['/study.css', ['study.css', 'text/css; charset=utf-8']],
   ['/widgets.mjs', ['widgets.mjs', 'text/javascript; charset=utf-8']],
   ['/shots.mjs', ['shots.mjs', 'text/javascript; charset=utf-8']],
+  ['/timeline.mjs', ['timeline.mjs', 'text/javascript; charset=utf-8']],
+  ['/gsap.js', [resolve(root, 'node_modules/gsap/dist/gsap.min.js'), 'text/javascript; charset=utf-8']],
 ]);
 for (const face of ['sans', 'mono']) {
   for (const weight of face === 'sans' ? [400,600] : [600]) {
@@ -26,6 +28,12 @@ for (const face of ['sans', 'mono']) {
   }
 }
 
+function allowedPath(raw) {
+  if (files.has(raw)) return raw;
+  const match = /^(\/|\/index\.html)\?player(?:&platform=(?:android|windows))?(?:&lang=(?:en|vi))?(?:&aspect=(?:portrait|landscape))?(?:&render=1)?$/.exec(raw);
+  return match?.[1];
+}
+
 // No generic directory server, project artifact tree, remote requests or catch-all fallback.
 export async function startStudy() {
   const allowed = new Map();
@@ -33,7 +41,7 @@ export async function startStudy() {
     allowed.set(url, { bytes: await readFile(resolve(here, path)), type });
   }
   const server = createServer((request, response) => {
-    const file = allowed.get(request.url);
+    const file = allowed.get(allowedPath(request.url));
     if (request.headers.host !== server.address().address + ':' + server.address().port ||
         request.method !== 'GET' || !file) {
       response.writeHead(404).end();
@@ -310,7 +318,164 @@ async function checkLibrary(page, origin) {
   assert.ok(await page.evaluate(() => [...document.fonts].some(font => font.status === 'loaded')));
 }
 
-export async function verifyLibrary() {
+async function checkPilot(context, origin) {
+  const page = await context.newPage();
+  for (const platform of ['android','windows']) for (const locale of ['vi','en']) {
+    const expected = validatePilot(pilotShots(platform,locale));
+    const aspect = platform === 'android' ? 'portrait' : 'landscape';
+    const size = aspect === 'portrait' ? {width:1080,height:1920} : {width:1920,height:1080};
+    await page.setViewportSize(size);
+    const url = origin + '/?player&platform=' + platform + '&lang=' + locale + '&aspect=' + aspect + '&render=1';
+    await page.goto(url);
+    await page.evaluate(() => window.tutorial.ready);
+    assert.equal(await page.locator('#pilot-chip').textContent(),pilotCopy[locale].simulation);
+    assert.deepEqual(await page.locator('#capture').boundingBox(),{x:0,y:0,...size});
+    const take = frame => page.evaluate(n => {
+      const api = window.tutorial;
+      api.seek(n);
+      const scene = document.querySelector('#capture .pilot-scene:not([hidden])');
+      return {
+        frame:api.frame, scene:scene.dataset.shot,
+        text:document.querySelector('#pilot-cue').textContent,
+        camera:scene.querySelector('.camera')?.style.transform,
+        pointer:scene.querySelector('.film-pointer')?.outerHTML,
+      };
+    },frame);
+    const probes = [0,74,75,202,203,204,209,210,344,345,406,407,408,413,414,464];
+    const direct = [];
+    for (const frame of probes) direct.push(await take(frame));
+    assert.deepEqual(direct.map(item => item.scene),probes.map(frame =>
+      expected.find(shot => frame >= shot.startFrame && frame < shot.endFrame).id));
+    for (const order of [probes,[...probes].reverse()]) {
+      await page.goto(url);
+      await page.evaluate(() => window.tutorial.ready);
+      for (const frame of order) {
+        await page.evaluate(n => {
+          const api = window.tutorial;
+          const step = Math.sign(n - api.frame);
+          for (let i = api.frame; i !== n; i += step) api.seek(i);
+        },frame);
+        assert.deepEqual(await take(frame),direct[probes.indexOf(frame)],platform+' '+locale+' seek '+frame);
+      }
+    }
+    for (const shot of expected.filter(shot => shot.targetId)) {
+      await take(shot.actionFrame);
+      const hit = await page.evaluate(targetId => {
+        const scene = document.querySelector('.pilot-scene:not([hidden])');
+        const pointer = scene.querySelector('.film-pointer');
+        const point = pointer.getBoundingClientRect();
+        const target = scene.querySelector('[data-target="' + targetId + '"]');
+        const visual = target.querySelector('.art') ?? target;
+        const favorite = scene.querySelector('.signal-night .favorite');
+        const within = el => {
+          const rect = el?.getBoundingClientRect();
+          return !!rect && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom;
+        };
+        return [within(target),within(visual),within(scene),within(favorite),Number(pointer.style.opacity)>.8];
+      },shot.targetId);
+      assert.deepEqual(hit,[true,true,true,false,true],platform+' '+shot.id+' hit');
+      if (platform === 'android' && shot.id === 'action') {
+        const active = page.locator('#capture .pilot-scene:not([hidden])');
+        const {y,height} = await active.locator('.intro strong').boundingBox();
+        const bar = await active.locator('.mobile-actions').boundingBox();
+        assert.ok(y+height <= bar.y, 'Android heading must finish above action bar');
+      }
+    }
+    await take(464);
+    const apply = page.locator('.pilot-scene:not([hidden])');
+    assert.equal(await apply.getByText('HOME SCREEN',{exact:true}).count(),platform === 'android' ? 1 : 0);
+    assert.equal(await apply.getByText('ENABLE WALLPAPER',{exact:true}).count(),platform === 'windows' ? 1 : 0);
+    assert.equal(await apply.getByText('APPLY NOW',{exact:true}).getAttribute('aria-disabled'),'true');
+    if (platform === 'android') {
+      const voice = await apply.locator('.tile.lab').boundingBox();
+      const bar = await apply.locator('.stop').boundingBox();
+      assert.ok(voice.y+voice.height <= bar.y, 'Android Apply sections must clear its action bar');
+    }
+    if (platform === 'windows') {
+      const {y,height} = await apply.locator('.engine-enable').boundingBox();
+      const bar = await apply.locator('.stop').boundingBox();
+      const title = await apply.locator('.ghost strong').boundingBox();
+      const clip = await apply.boundingBox();
+      assert.ok(y+height <= bar.y && title.y >= clip.y, 'Windows title and engine must both clear the crop');
+    }
+    assert.equal(await page.locator('#capture').getAttribute('inert'),'');
+    assert.ok(await page.evaluate(() => [-1,465,203.5,'203'].every(frame => {
+      try { window.tutorial.seek(frame); return false; } catch (error) { return error instanceof RangeError; }
+    })));
+    console.log('Pilot',platform,locale,'0–464 seek, target and platform checks OK');
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/?player&platform=android&lang=vi');
+  await page.evaluate(() => window.tutorial.ready);
+  assert.equal(await page.locator('#pilot-play').isDisabled(),true);
+  assert.equal(await page.locator('#pilot-cards li').count(),5);
+  assert.ok(await page.locator('#pilot-links a[href="/#character"]').isVisible());
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
+  for (const [selector,key,frame] of [
+    ['#pilot-seek','End',464],['#pilot-replay','Enter',0],['#pilot-next','Enter',75],
+    ['#pilot-cards button[value="210"]','Enter',210],
+  ]) {
+    await page.locator(selector).press(key);
+    assert.equal(await page.locator('#capture').getAttribute('data-frame'),String(frame));
+  }
+  assert.ok(await page.evaluate(() => {
+    const view = document.getElementById('pilot-viewport');
+    const bounds = view.getBoundingClientRect();
+    return document.activeElement === view && bounds.top >= -1 && bounds.bottom <= innerHeight + 1;
+  }), 'Storyboard choice brings preview into view and places focus there');
+  await page.screenshot({path:resolve(root,'test-results/phase-01/tutorial/player-390-vi-storyboard-jump.png')});
+  await page.locator('#pilot-return').press('Enter');
+  assert.ok(await page.locator('#pilot-next').evaluate(button => document.activeElement === button));
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('#pilot-play').press('Enter');
+  await page.waitForFunction(() => window.tutorial.frame>213);
+  await page.locator('#pilot-play').press('Enter');
+  assert.equal(await page.locator('#pilot-play').textContent(),pilotCopy.vi.play);
+  const directory = resolve(root, 'test-results/phase-01/tutorial');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.locator('#pilot-cards button').last().press('Enter');
+  await page.evaluate(() => window.scrollTo(0,0));
+  await page.screenshot({path:resolve(directory,'player-390-vi-controls.png')});
+  await page.locator('#pilot-board-title').scrollIntoViewIfNeeded();
+  await page.screenshot({path:resolve(directory,'player-390-vi-storyboard.png')});
+  for (const [platform,logicalW] of [['android',390],['windows',1200]]) {
+    await page.goto(origin+'/?player&platform='+platform+'&lang=vi');
+    await page.evaluate(() => window.tutorial.ready);
+    const inspect = page.locator('#pilot-inspect');
+    await inspect.press('Enter');
+    const viewport = page.locator('#pilot-viewport');
+    assert.equal(await inspect.getAttribute('aria-pressed'),'true');
+    assert.equal(await viewport.evaluate(view => document.activeElement === view && view.scrollWidth > view.clientWidth),true);
+    const deviceWidth = (await page.locator('.pilot-device').boundingBox()).width;
+    assert.ok(Math.abs(deviceWidth - logicalW)<.05,'Inspection is 1:1 logical pixels');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
+    await viewport.press('ArrowRight');
+    await viewport.press('Escape');
+    assert.equal(await inspect.getAttribute('aria-pressed'),'false');
+    assert.ok(await inspect.evaluate(button => document.activeElement === button));
+    await page.locator('#pilot-cards button').last().press('Enter');
+    await inspect.press('Enter');
+    if (platform === 'android') {
+      const endpoint = page.locator('.pilot-scene:not([hidden]) .stop [aria-disabled="true"]');
+      assert.equal(await endpoint.textContent(),'APPLY NOW');
+      const inside = await endpoint.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const view = document.getElementById('pilot-viewport');
+        const port = view.getBoundingClientRect();
+        return element.closest('[inert]') !== null &&
+          bounds.left >= Math.max(port.left, 0) - 1 &&
+          bounds.right <= Math.min(port.left + view.clientWidth, innerWidth) + 1 &&
+          bounds.top >= Math.max(port.top, 0) - 1 &&
+          bounds.bottom <= Math.min(port.top + view.clientHeight, innerHeight) + 1;
+      });
+      assert.ok(inside,'Android inspection opens with inert APPLY NOW fully in view');
+    }
+    await page.screenshot({path:resolve(directory,'player-390-vi-inspect-'+platform+'.png')});
+  }
+  await page.close();
+}
+
+export async function verifyLibrary({all = false} = {}) {
   checkShots();
   const server = await startStudy();
   let browser;
@@ -325,7 +490,7 @@ export async function verifyLibrary() {
     const errors = [];
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
-      if (url.origin !== server.origin || !files.has(url.pathname) || url.search) {
+      if (url.origin !== server.origin || !allowedPath(url.pathname + url.search)) {
         errors.push('Unexpected request: ' + url.pathname);
         return route.abort();
       }
@@ -335,18 +500,35 @@ export async function verifyLibrary() {
     page.on('pageerror', e => errors.push(e.message));
     page.on('response', response => { if (!response.ok()) errors.push(response.status() + ': ' + response.url()); });
     await checkLibrary(page, server.origin);
+    if (all) {
+      await page.close();
+      context.on('page', page => page.on('pageerror', e => errors.push(e.message)));
+      for (const platform of ['android','windows']) {
+        const bad = pilotShots(platform,'en');
+        bad[4].nextState = 'activated';
+        assert.throws(() => validatePilot(bad),/nextState/);
+      }
+      for (const path of ['/?player&platform=ios','/gsap.js?unauthorized','/?player&lang=ru','/?player&render=1&extra=1']) {
+        const res = await fetch(server.origin+path);
+        assert.equal(res.status,404);
+        await res.text();
+      }
+      await checkPilot(context,server.origin);
+    }
     assert.deepEqual(errors, []);
-    console.log('PASS Android Library tracer. Source-only simulation; no device activation.');
+    console.log(all
+      ? 'PASS private pilot (Android/Windows, VI/EN) and Android Library tracer. No device activation.'
+      : 'PASS Android Library tracer. Source-only simulation; no device activation.');
   } finally {
     try { await browser?.close(); } finally { await server.close(); }
   }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv[2] === '--library') await verifyLibrary();
+  if (['--library','--all'].includes(process.argv[2])) await verifyLibrary({all:process.argv[2] === '--all'});
   else if (process.argv[2] === '--serve') {
     const server = await startStudy();
     console.log('Private study:', server.origin);
     process.once('SIGINT', server.close);
-  } else throw Error('Use --library or --serve');
+  } else throw Error('Use --library, --all or --serve');
 }

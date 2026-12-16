@@ -9,6 +9,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./study.css">
   <script type="module" src="./widgets.mjs"></script>
+  <script type="module" src="./timeline.mjs"></script>
 </head>
 <body>
   <main id="study">
@@ -24,7 +25,51 @@
       </div>
     </header>
     <section id="app" class="app" aria-label="Simulated VixieAI app"></section>
-    <footer class="source"><span id="source"></span><span id="limit"></span></footer>
+    <footer class="source"><a href="/?player">Private storyboard / Bảng phân cảnh</a><span id="source"></span><span id="limit"></span></footer>
+  </main>
+  <main id="pilot" hidden>
+    <header id="pilot-tools">
+      <div class="pilot-head">
+        <h1 id="pilot-title"></h1>
+        <nav id="pilot-variants"></nav>
+      </div>
+      <p id="pilot-hint"></p>
+      <div id="pilot-controls">
+        <button id="pilot-play" type="button">Play</button>
+        <button id="pilot-next" type="button">Next scene</button>
+        <button id="pilot-replay" type="button">Replay</button>
+        <label><span id="pilot-frame">Frame</span> <input id="pilot-seek" type="range" min="0" max="464" value="0"></label>
+        <output id="pilot-count" for="pilot-seek" aria-live="off">000 / 464</output>
+      </div>
+      <p id="pilot-status" role="status"></p>
+    </header>
+    <div id="pilot-preview">
+      <div id="pilot-inspect-panel" hidden>
+        <button type="button" id="pilot-inspect" aria-pressed="false">Inspect at 1:1</button>
+        <span id="pilot-inspect-chip" class="mono"></span>
+        <span id="pilot-live-cue"></span>
+        <small id="pilot-inspect-hint" hidden></small>
+      </div>
+      <div id="pilot-viewport" role="region" tabindex="-1">
+      <div id="capture" aria-hidden="true" inert>
+        <div class="proof-top"><span id="pilot-edition"></span><span id="pilot-chip"></span></div>
+        <div class="proof-plane" id="pilot-plane"></div>
+        <div class="proof-copy">
+          <span id="pilot-kicker" class="mono"></span>
+          <strong id="pilot-cue"></strong>
+          <p id="pilot-caption"></p>
+        </div>
+        <footer id="pilot-credit" class="mono"></footer>
+      </div>
+    </div>
+      <button type="button" id="pilot-return" hidden>Playback controls</button>
+    </div>
+    <section id="pilot-board" aria-labelledby="pilot-board-title">
+      <h2 id="pilot-board-title"></h2>
+      <p id="pilot-crop-note"></p>
+      <ol id="pilot-cards"></ol>
+      <nav id="pilot-links"></nav>
+    </section>
   </main>
 </body>
 </html>

@@ -9,6 +9,7 @@ const paths = {
   list: 'M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13',
   arrow: 'M3 12h18m-7-7 7 7-7 7',
   back: 'M21 12H3m7-7-7 7 7 7',
+  monitor: 'M2 4h20v13H2ZM12 17v4M8 21h8',
   moon: 'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z',
   sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
   menu: 'M3 6h18M3 12h14M3 18h18',
@@ -98,7 +99,7 @@ export function library() {
   </div>`;
 }
 
-function actions() {
+export function actions() {
   return `<div class="actions"><span>Test Lab</span>
     <button type="button" data-target="open-apply">Apply wallpaper</button></div>`;
 }
@@ -162,7 +163,7 @@ function tile(image, title, body, selected = false) {
   </div>`;
 }
 
-export function applyPanel() {
+export function applyPanel(platform = 'android') {
   // This is a still of the configuration screen. No engine, microphone or OS actions.
   return `<div class="ghost">
       <button type="button" data-target="cancel-arrow" aria-label="Back">${icon('back')}</button>
@@ -174,11 +175,15 @@ export function applyPanel() {
       <div class="tile" data-item="${wallpaper.id}"><span>V</span><div>
         <strong class="mono">${wallpaper.title.toUpperCase()}</strong><p>BY SYSTEM</p></div><small class="mono">STILL</small></div>
       <span class="mono">BACKGROUND LAYER</span>${tile('photo','NO BACKGROUND','Tap to choose an image')}
-      <span class="mono">APPLY MODE</span>
-      ${tile('home','HOME SCREEN','Apply to home screen only',true)}
-      ${tile('lock','HOME + LOCK','Apply to both home and lock screens')}
+      ${platform === 'android' ? '<span class="mono">APPLY MODE</span>' +
+        tile('home','HOME SCREEN','Apply to home screen only',true) +
+        tile('lock','HOME + LOCK','Apply to both home and lock screens') : ''}
       <span class="mono">VOICE &amp; EXPRESSION</span>
       ${tile('lab','OPEN TEST LAB','Tune Voice, Emotion, and Live2D preview before apply.')}
+      ${platform === 'windows' ? '<span class="mono">DESKTOP WALLPAPER</span><div class="windows-engine">' +
+        '<div class="engine-summary"><span>' + icon('monitor') + '</span><div><strong class="mono">DESKTOP WALLPAPER</strong>' +
+        '<p>Place your companion on the Windows desktop</p></div></div>' +
+        '<strong class="engine-enable" aria-disabled="true">' + icon('monitor') + 'ENABLE WALLPAPER</strong></div>' : ''}
     </div>
     <div class="stop actions">
       <button type="button" data-target="cancel">CANCEL</button>
@@ -189,7 +194,8 @@ export function applyPanel() {
 export function targetPoint(element) {
   const bounds = (element.querySelector('.art') ?? element).getBoundingClientRect();
   // Left of the specimen initial, below its status. Outside both favorite hit boxes.
-  const x = element.classList.contains('open') ? .26 : .5;
+  const x = element.classList.contains('open') ? .26 :
+    element.dataset.target === 'open-apply' ? .16 : .5;
   return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * .55 };
 }
 
@@ -282,4 +288,5 @@ export function mountStudy() {
   show('library', false);
 }
 
-if (typeof document !== 'undefined' && document.getElementById('study')) mountStudy();
+if (typeof document !== 'undefined' && document.getElementById('study') &&
+    !new URLSearchParams(location.search).has('player')) mountStudy();
