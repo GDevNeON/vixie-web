@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, fork } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, mkdir, realpath, writeFile, rename } from 'node:fs/promises';
 import { once } from 'node:events';
@@ -8,7 +8,9 @@ import { extname, join, relative, isAbsolute } from 'node:path';
 import { chromium } from '@playwright/test';
 import sharp from 'sharp';
 import { icons } from '@iconify-json/fluent-color';
+import { icons as lucide } from '@iconify-json/lucide';
 import { vi, en } from '../../../src/i18n/phase.ts';
+import { groups, groupIds, fixtureModes, validateManifest } from './groups.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const output = join(root, 'test-results/phase-01/board');
@@ -28,7 +30,7 @@ async function snapshot() {
     assert(!isAbsolute(rel) && !rel.startsWith('..'), 'Outside review root: ' + file);
     map.set(route, await readFile(path));
   }
-  for (const file of ['index.html','board.css','board.mjs']) await local('/' + file,'tools/phase-01/review/' + file);
+  for (const file of ['index.html','board.css','board.mjs','groups.mjs']) await local('/' + file,'tools/phase-01/review/' + file);
   for (const lang of ['latin','vietnamese']) for (const weight of [400,600]) {
     const face = lang + '-' + weight;
     await local('/' + face + '.woff2','node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-' + face + '-normal.woff2');
@@ -62,6 +64,8 @@ async function snapshot() {
     const icon = icons.icons[app + '-24'];
     map.set('/' + app + '.svg','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' + icon.body + '</svg>');
   }
+  const cursor = lucide.icons['mouse-pointer'].body.replace('fill="none"','fill="#f7f7f5"').replaceAll('currentColor','#101010');
+  map.set('/pointer.svg','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'+cursor+'</svg>');
   const baseline = 'test-results/phase-01/baseline/';
   const input = JSON.parse(await readFile(join(root,baseline,'baseline.json'),'utf8'));
   assert.equal(input.source, '8894129');
@@ -75,6 +79,14 @@ async function snapshot() {
     const png = map.get('/' + file);
     assert.equal(png.readUInt32BE(16), w);
     assert.equal(png.readUInt32BE(20), w === 390 ? 844 : 900);
+  }
+  const routes = new Set(groups.map(g=>g.route));
+  for (const route of routes) for (const locale of ['vi','en']) for (const w of widths) {
+    const id = locale + '-' + route + '-' + w;
+    const record = input.report.find(row=>row.id===id);
+    assert.equal(record?.status,200,'Missing preserved reference: '+id);
+    await local('/' + id + '.png',baseline + id + '.png');
+    assert.equal(map.get('/' + id + '.png').readUInt32BE(16),w);
   }
   const data = { revision, available, en, vi };
   map.set('/fixture.mjs', 'export const {revision,available,en,vi} = ' + JSON.stringify(data) + ';');
@@ -90,7 +102,8 @@ async function listen() {
     const raw = req.url;
     const cell = /^\/\?cell=(A-wide|A-close|B-wide|B-close|sketch|history)&width=(390|1440)$/.test(raw);
     const status = /^\/status\?cell=(A-wide|A-close|B-wide|B-close)&width=(390|1440)&locale=(vi|en)&os=(android|windows)&theme=(light|dark)$/.test(raw);
-    const path = raw === '/' || cell || status ? '/index.html' : raw;
+    const matrix = /^\/\?group=(G01|G0[3-9]|G10)&kind=(proposal|sketch|history)&width=(390|1440)$/.test(raw);
+    const path = raw === '/' || cell || status || matrix ? '/index.html' : raw;
     if (!files.has(path)) return deny(404);
     res.writeHead(200, {
       'Content-Type': types[extname(path)], 'Cache-Control': 'no-store',
@@ -161,6 +174,9 @@ async function inspect(page, origin, dir) {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const box = body.querySelector('.art').getBoundingClientRect();
         const text = body.querySelector('.message').getBoundingClientRect();
+        const titleRange=document.createRange();
+        titleRange.selectNodeContents(body.querySelector('h1'));
+        const copyRects=[text,...titleRange.getClientRects(),body.querySelector('.mast').getBoundingClientRect()];
         const marks = [...body.querySelectorAll('[data-zone]')];
         const hand = body.querySelector('[data-zone=hand]').getBoundingClientRect();
         const row = body.querySelector('[data-zone=launcher]').getBoundingClientRect();
@@ -168,8 +184,10 @@ async function inspect(page, origin, dir) {
           anchors: [...body.querySelectorAll('section')].map(s => s.id),
           safe: marks.every(m => {
             const b = m.getBoundingClientRect();
-            return text.right <= b.left || text.left >= b.right || text.bottom <= b.top || text.top >= b.bottom;
+            return copyRects.every(r=>r.right<=b.left || r.left>=b.right || r.bottom<=b.top || r.top>=b.bottom);
           }),
+          nativeImageWidth: img.offsetWidth,
+          artWidth: body.querySelector('.art').clientWidth,
           oneProjection: getComputedStyle(body.querySelector('.opening')).backgroundImage === 'none' &&
             body.querySelectorAll('.opening .wallpaper').length === 1,
           clearance: hand.bottom <= row.top || hand.top >= row.bottom || hand.right <= row.left || hand.left >= row.right,
@@ -192,9 +210,56 @@ async function inspect(page, origin, dir) {
       assert(result.clearance, key + ' ' + os + ' hand touches launcher');
       assert.equal(result.title,(locale === 'vi' ? vi : en)['phase.' + result.os + 'Title']);
       assert(result.font && result.safe && result.oneProjection && result.aboveArt && !result.overflow, key + ' ' + os);
+      if (w===1440 && os==='windows' && key.startsWith('G02-B')) {
+        assert.equal(result.nativeImageWidth,w);
+        assert.equal(result.artWidth,w);
+      }
       report.push({key,locale,theme,...result});
     }
   }
+  const full=[];
+  await controls('os').selectOption('windows');
+  for(const {frame,key,w} of panels.filter(p=>p.w===1440&&p.key.startsWith('G02-B'))) {
+    for(const locale of ['en','vi']) for(const theme of ['light','dark']) {
+      await controls('locale').selectOption(locale);
+      await controls('theme').selectOption(theme);
+      for(const stress of [false,true]) {
+        await controls('stress').setChecked(stress);
+        await frame.locator('html[lang='+locale+'][data-theme='+theme+'][data-os=windows]').waitFor();
+        await frame.locator('h1').filter({hasText:stress?/ma\u0300n hi\u0300nh/u:(locale==='vi'?/Nhấp/:/Click/)}).waitFor();
+        for(const pct of [100,200]) {
+          const info=await frame.locator('html').evaluate(async (root,pct)=>{
+            root.style.fontSize=pct+'%';
+            await document.fonts.ready;
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const title=root.querySelector('.message h1'), img=root.querySelector('.wallpaper');
+            await img.decode();
+            const range=document.createRange();
+            range.selectNodeContents(title);
+            const rects=[...range.getClientRects(),root.querySelector('.message').getBoundingClientRect(),root.querySelector('.mast').getBoundingClientRect()];
+            const marks=[...root.querySelectorAll('.bounds [data-zone]')];
+            const intersects=(a,b)=>a.right>b.left&&a.left<b.right&&a.bottom>b.top&&a.top<b.bottom;
+            const collisions=marks.filter(mark=>rects.some(r=>intersects(r,mark.getBoundingClientRect()))).map(mark=>mark.dataset.zone);
+            const art=root.querySelector('.art').getBoundingClientRect();
+            const cropped=marks.filter(mark=>{
+              const b=mark.getBoundingClientRect();
+              return !b.width || b.left<art.left-1 || b.right>art.right+1 || b.top<art.top-1 || b.bottom>art.bottom+1;
+            }).map(mark=>mark.dataset.zone);
+            return {native:img.offsetWidth,wide:root.scrollWidth>innerWidth,collisions,cropped,
+              title:title.textContent,marks:marks.length};
+          },pct);
+          assert(info.native===w && !info.wide && info.marks===6 && !info.collisions.length && !info.cropped.length,
+            JSON.stringify({key,locale,theme,stress,pct,info}));
+          assert.equal(info.title===info.title.normalize('NFD')&&info.title.normalize('NFC').startsWith('Đưa'),stress);
+          full.push({key,locale,theme,stress,pct,...info});
+        }
+        await frame.locator('html').evaluate(root=>{root.style.fontSize='';});
+      }
+    }
+  }
+  assert.equal(full.length,32);
+  await writeFile(join(dir,'full-B-windows.json'),JSON.stringify(full,null,2),{flag:'wx'});
+  await controls('stress').uncheck();
   await controls('os').selectOption('auto');
   await controls('guides').uncheck();
   await controls('locale').selectOption('vi');
@@ -214,6 +279,10 @@ async function inspect(page, origin, dir) {
     })));
     assert.deepEqual(stills, ['contact_before','contact_after','quiet_workspace'].map(kind =>
       [840,600,'/still-' + switchTo + '-' + kind + '.webp',true]));
+    const cues=await frame.locator('.pair .still-surface').evaluateAll(surfaces=>surfaces.map(s=>[
+      s.querySelectorAll('.launcher img').length,getComputedStyle(s.querySelector('.pointer')).display !== 'none'
+    ]));
+    assert.deepEqual(cues,[[5,switchTo==='windows'],[5,switchTo==='windows']]);
     if (key.includes('A-wide-')) {
       await takeSection(frame,key,'#companion_response',key + '-response.png');
     }
@@ -289,33 +358,463 @@ async function inspect(page, origin, dir) {
   return report;
 }
 
-async function verify(origin) {
+async function verifyNaturalReading(browser,origin,dir) {
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(8000);
+  const url=origin+'/?group=G01&kind=proposal&width=390';
+  const checks=[];
+  try {
+    for(const [mode,pct] of [['normal',100],['normal',200],['long',200]]) {
+      await page.goto(url);
+      await page.locator('html[data-group=G01][lang=vi]').waitFor();
+      await page.locator('[data-test=fixture]').selectOption(mode);
+      await page.locator('html').evaluate(async (el,pct)=>{
+        el.style.fontSize=pct+'%';
+        await document.fonts.ready;
+        window.scrollTo(0,0);
+      },pct);
+      // No TOC, rail link or focus moves the active step. This is reading by scroll only.
+      await page.locator('#read-step-3').evaluate((step,pct)=>{
+        if(pct===100)window.scrollTo(0,document.documentElement.scrollHeight);
+        else step.scrollIntoView({block:'start',behavior:'instant'});
+      },pct);
+      await page.locator('.reading-article[data-active-step="3"]').waitFor();
+      await page.locator('.fixture-dock-slot[data-docked] [data-test=direct-language]').press('Enter');
+      await page.locator('html[lang=en] .reading-article[data-active-step="3"]').waitFor();
+      await page.locator('[data-test=direct-language]:focus').waitFor();
+      const layout=await page.locator('#read-step-3').evaluate(step=>{
+        const box=step.getBoundingClientRect();
+        const bar=document.querySelector('.fixture-dock').getBoundingClientRect();
+        return {
+          visible: Math.min(innerHeight,bar.top,box.bottom)-Math.max(0,box.top),
+          overflow: document.documentElement.scrollWidth>innerWidth,
+          lowerThanTop: window.scrollY>0,
+          realFont:parseFloat(getComputedStyle(document.documentElement).fontSize),
+        };
+      });
+      assert(layout.visible>=64 && !layout.overflow && layout.lowerThanTop && layout.realFont===pct*0.16,
+        JSON.stringify({mode,pct,layout}));
+      await page.screenshot({path:join(dir,'G01-natural-'+mode+'-'+pct+'.png')});
+      checks.push({mode,pct,step:3,...layout});
+    }
+    await page.goto(url);
+    await page.locator('.mobile-toc summary').press('Enter');
+    await page.locator('[data-toc="1"]').press('Enter');
+    await page.locator('#read-step-1:focus').waitFor();
+    await page.locator('html').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await page.locator('.reading-article').getAttribute('data-active-step'),'1');
+    await page.locator('#read-step-3').evaluate(step=>step.scrollIntoView({block:'start',behavior:'instant'}));
+    await page.locator('.reading-article[data-active-step="3"]').waitFor();
+    await writeFile(join(dir,'G01-natural.json'),JSON.stringify(checks,null,2),{flag:'wx'});
+  } finally { await page.close(); }
+}
+
+async function verifyG01(origin) {
+  const dir=join(output,'G01-'+Date.now()+'-'+process.pid);
+  await mkdir(dir,{recursive:true});
+  const browser=await chromium.launch();
+  try {
+    await verifyNaturalReading(browser,origin,dir);
+    console.log('G01 PASS: 3 natural-scroll locale restores and explicit anchor preserved. '+dir);
+  } finally {await browser.close();}
+}
+
+async function compareMatrix(page,origin,dir) {
+  validateManifest(groups);
+  assert.throws(()=>validateManifest(groups.slice(1)),/Missing, duplicate/);
+  assert.throws(()=>validateManifest([groups[0],...groups.slice(0,-1)]),/Missing, duplicate/);
+  await page.goto(origin);
+  const control=key=>page.locator('#controls [name='+key+']');
+  const expected=groups.flatMap(({id})=>(id==='G02'?[...studies,'sketch','history']:['history','sketch','proposal'])
+    .flatMap(kind=>widths.map(w=>id+'-'+kind+'-'+w)));
+  const collect=()=>page.locator('#studies article').evaluateAll(xs=>xs.map(x=>[x.dataset.key,x.querySelector('h2').textContent]));
+  const verifyInventory=rows=>{
+    assert.deepEqual(rows.map(([id])=>id),expected,'Missing, duplicated or unordered comparison');
+    assert.equal(new Set(rows.map(([,name])=>name)).size,expected.length,'Duplicate visible labels');
+  };
+  const first=await collect();
+  verifyInventory(first);
+  await page.reload();
+  const second=await collect();
+  verifyInventory(second);
+  assert.deepEqual(first,second,'Regeneration changed inventory');
+  assert.throws(()=>verifyInventory(second.slice(1)),/Missing, duplicated/);
+  const report=[];
+  for (const group of groupIds.filter(id=>id!=='G02')) {
+    await control('group').selectOption(group);
+    await control('width').selectOption('both');
+    const visible=page.locator('#studies article:visible');
+    assert.equal(await visible.count(),6);
+    for (const w of widths) {
+      const part=kind=>page.frameLocator('[data-key="'+group+'-'+kind+'-'+w+'"] iframe');
+      await part('history').locator('.fixture[data-kind=history] a').waitFor();
+      await part('sketch').locator('.fixture-reference').evaluate(img=>img.decode());
+      const frame=part('proposal');
+      for (const locale of ['en','vi']) for (const theme of ['light','dark']) {
+        await control('locale').selectOption(locale);
+        await control('theme').selectOption(theme);
+        await frame.locator('html[data-group='+group+'][lang='+locale+'][data-theme='+theme+']').waitFor();
+        for (const mode of fixtureModes) {
+          await frame.locator('[data-test=fixture]').selectOption(mode);
+          await frame.locator('.fixture[data-state='+mode+']').waitFor();
+          const geometry=await frame.locator('.fixture').evaluate(async root=>{
+            await document.fonts.ready;
+            const box=root.getBoundingClientRect();
+            const head=root.querySelector('header').getBoundingClientRect();
+            const controls=[...root.querySelectorAll('button,a,input,select,summary')].filter(el=>el.getClientRects().length);
+            const layout=root.querySelector('.fixture-layout,.fixture-compare');
+            return {width:innerWidth,noOverflow:document.documentElement.scrollWidth<=innerWidth,
+              heading:root.querySelectorAll('h1').length,
+              edges:Math.round(head.left-box.left)===Math.round(box.right-head.right),
+              usable:controls.every(el=>{const r=el.getBoundingClientRect(); return r.height>=47 && r.width>=47 && r.right<=innerWidth+1;}),
+              columns:layout?getComputedStyle(layout).gridTemplateColumns.split(' ').length:null};
+          });
+          assert.equal(geometry.width,w);
+          assert(geometry.noOverflow && geometry.edges && geometry.usable && geometry.heading===1,
+            JSON.stringify({group,w,locale,theme,mode,geometry}));
+          if (geometry.columns!==null) assert.equal(geometry.columns,w===390?1:2);
+          report.push({group,w,locale,theme,mode,...geometry});
+        }
+      }
+      await frame.locator('[data-test=fixture]').selectOption('normal');
+      await exercise(page,frame,group,w);
+      await control('locale').selectOption('vi');
+      await control('theme').selectOption('dark');
+      await control('os').selectOption('auto');
+      await frame.locator('.fixture').evaluate(el=>{
+        if(el.querySelector('[href="#fixture-privacy"]'))sessionStorage.removeItem('vixie-review-example-v1');
+        location.replace(location.pathname+location.search);
+      });
+      await frame.locator('html[data-group='+group+'][lang=vi][data-theme=dark] .fixture[data-state=normal]').waitFor();
+      if(group==='G01') {
+        const filter=await frame.locator('.fixture-mast img').evaluate(img=>getComputedStyle(img).filter);
+        assert.equal(filter,'invert(1)');
+      }
+      await page.locator('[data-key="'+group+'-proposal-'+w+'"] iframe').screenshot({path:join(dir,group+'-'+w+'.png')});
+    }
+  }
+  assert.equal(report.length,288);
+  return report;
+}
+
+async function exercise(page,frame,group,w) {
+  const primary=frame.locator('[data-test=primary]');
+  const result=frame.locator('.fixture-status');
+  const isGroup=id=>frame.locator('html[data-group='+id+']').waitFor();
+  const recover=frame.locator('[data-test=recover]');
+  const before=await result.textContent();
+  async function backTo(id) {
+    await frame.locator('.fixture').evaluate(()=>history.back());
+    await isGroup(id);
+  }
+  if(group==='G01') {
+    assert.equal(await frame.locator('.fixture-dock-slot .fixture-dock').count(),1);
+    assert(await frame.locator('[data-test=direct-language]').isVisible());
+    if(w===390) {
+      const bar=frame.locator('.fixture-dock-slot .fixture-dock');
+      await bar.evaluate(el=>{window.reviewDockOriginal=el;window.scrollTo(0,0);});
+      await frame.locator('.fixture-dock-slot:not([data-docked])').waitFor();
+      assert.equal(await bar.evaluate(el=>getComputedStyle(el).position),'static');
+      await bar.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+      await frame.locator('.fixture-dock-slot[data-docked]').waitFor();
+      const dock=await bar.evaluate(async el=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return {same:el===window.reviewDockOriginal,position:getComputedStyle(el).position,
+          reserve:parseFloat(getComputedStyle(el.closest('.fixture')).paddingBottom),height:el.offsetHeight};
+      });
+      assert(dock.same && dock.position==='fixed' && dock.reserve>=dock.height,JSON.stringify(dock));
+      await bar.evaluate(()=>window.scrollTo(0,0));
+      await frame.locator('.fixture-dock-slot:not([data-docked])').waitFor();
+      assert(await bar.evaluate(el=>el===window.reviewDockOriginal));
+      await frame.locator('.mobile-toc summary').press('Enter');
+    }
+    await frame.locator(w===390?'[data-toc="3"]':'[data-step="3"]').press('Enter');
+    await frame.locator('#read-step-3:focus').waitFor();
+    await primary.press('Enter');
+    const dialog=frame.locator('dialog[open]');
+    await dialog.waitFor();
+    const baseLang=await frame.locator('html').getAttribute('lang');
+    await frame.locator('[data-test=navigation-os]').selectOption('windows');
+    await frame.locator('.reading-article[data-os=windows]').waitFor();
+    assert((await frame.locator('#read-step-1 h2').textContent()).includes('Windows'));
+    assert((await frame.locator('[data-footer-download]').getAttribute('href')).endsWith('#windows'));
+    await dialog.locator('[data-test=language]').press('Enter');
+    await frame.locator('html[lang='+(baseLang==='vi'?'en':'vi')+'] dialog[open] [data-test=language]:focus').waitFor();
+    await frame.locator('.reading-article[data-os=windows]').waitFor();
+    await dialog.locator('[data-test=language]').press('Escape');
+    await frame.locator('dialog[open]').waitFor({state:'hidden'});
+    assert(await primary.evaluate(el=>el===document.activeElement),'Menu did not return focus');
+    assert.equal(await frame.locator('.reading-article').getAttribute('data-active-step'),'3');
+    await primary.press('Enter');
+    await frame.locator('[data-test=navigation-os]').selectOption('android');
+    await dialog.locator('a[href*="G05"]').press('Enter');
+    await isGroup('G05');
+    assert((await frame.locator('.fixture-status').textContent()).includes('Android'));
+    await backTo('G01');
+    return;
+  }
+  if(group==='G03') {
+    const reason=frame.locator('[data-test=reason]');
+    await primary.press('Enter');
+    assert.equal(await reason.inputValue(),'canceled');
+    assert(await recover.evaluate(el=>el===document.activeElement));
+    await recover.press('Enter');
+    assert.equal(await reason.inputValue(),'ready');
+    await frame.locator('.fixture-dock a[href*="G08"]:focus').waitFor();
+    await reason.selectOption('closed');
+    assert(await primary.isDisabled() && await recover.isDisabled());
+    const closed=await frame.locator('.fixture-layout h2').textContent();
+    await reason.selectOption('missing');
+    assert.notEqual(await frame.locator('.fixture-layout h2').textContent(),closed);
+    assert(await frame.locator('.fixture-dock a[href*="G08"]').isVisible());
+    assert(await frame.locator('.fixture-dock a[href*="A-wide"]').isVisible());
+    assert(!await frame.locator('.recovery-still').isVisible() && !await recover.isVisible());
+    if(w===390) {
+      await frame.locator('[data-test=fixture]').selectOption('long');
+      await reason.selectOption('failed');
+      const scaled=await frame.locator('html').evaluate(async root=>{
+        root.style.fontSize='200%';
+        await document.fonts.ready;
+        const picker=root.querySelector('[data-test=reason]').getBoundingClientRect();
+        const result={width:innerWidth,scrollWidth:root.scrollWidth,pickerWidth:picker.width};
+        root.style.fontSize='';
+        return result;
+      });
+      assert(scaled.scrollWidth<=scaled.width && scaled.pickerWidth<=scaled.width,JSON.stringify(scaled));
+    }
+    return;
+  }
+  if(group==='G04') {
+    await primary.selectOption('android');
+    const android=await result.textContent();
+    await primary.selectOption('windows');
+    assert.notEqual(await result.textContent(),android);
+    assert.equal(await frame.locator('.feature-differences dt').count(),2);
+    assert.equal(await frame.locator('[data-device=windows] .launcher img').count(),5);
+    assert(await frame.locator('[data-device=windows] .pointer').isVisible());
+    const active=frame.locator('.fixture-study[data-active=true]');
+    const y=(await active.boundingBox()).y;
+    await primary.selectOption('android');
+    assert.equal((await active.boundingBox()).y,y);
+    const guide=frame.locator('a[href*="G07"]');
+    await guide.press('Enter');
+    await isGroup('G07');
+    assert((await frame.locator('.steps h2').first().textContent()).includes('Android'));
+    await backTo('G04');
+    return;
+  }
+  if(group==='G05') {
+    const pause=frame.locator('[data-test=pause]');
+    await frame.locator('[data-test=fixture]').selectOption('minimum');
+    assert(await pause.isDisabled());
+    await frame.locator('[data-test=fixture]').selectOption('failed');
+    const chosen=await primary.inputValue();
+    assert.equal(await pause.getAttribute('aria-pressed'),'true');
+    assert((await frame.locator('[data-device-status='+chosen+']').textContent()).includes('Tạm dừng'));
+    await frame.locator('[data-test=fixture]').selectOption('normal');
+    await primary.selectOption('android');
+    await pause.press('Enter');
+    assert.equal(await pause.getAttribute('aria-pressed'),'true');
+    const paused=await result.textContent();
+    assert(paused.includes('Android'));
+    assert((await frame.locator('[data-device-status=android]').textContent()).includes('Tạm dừng'));
+    assert(!(await frame.locator('[data-device-status=windows]').textContent()).includes('Tạm dừng'));
+    await primary.selectOption('windows');
+    assert((await result.textContent()).includes('Windows'));
+    const winGuide=frame.locator('a[href*="G07"]');
+    assert((await winGuide.textContent()).includes('Windows'));
+    await winGuide.press('Enter');
+    await isGroup('G07');
+    assert((await frame.locator('.steps > div').textContent()).includes('W1'));
+    await backTo('G05');
+    await primary.selectOption('windows');
+    assert.equal(await pause.getAttribute('aria-pressed'),'false');
+    await primary.selectOption('android');
+    if((await pause.getAttribute('aria-pressed'))==='false') await pause.press('Enter');
+    assert.equal(await result.textContent(),paused);
+    await pause.press('Enter');
+    assert.equal(await pause.getAttribute('aria-pressed'),'false');
+    assert.notEqual(await result.textContent(),paused);
+    await frame.locator('.fixture-sheet summary').first().press('Enter');
+    assert(await frame.locator('.fixture-sheet details[open] p').isVisible());
+    return;
+  }
+  if(group==='G06') {
+    await primary.selectOption('android');
+    assert.notEqual(await result.textContent(),before);
+    const headings=[];
+    for (const [id,date,version] of [['wallpaper','2026-09-14','A2'],['thumbnail','2026-08-20','A1']]) {
+      await frame.locator('a[href$="#'+id+'-step-1"]').press('Enter');
+      await isGroup('G07');
+      await frame.locator('#'+id+'-step-1:focus').waitFor();
+      const head=frame.locator('.steps > div').first();
+      assert((await head.textContent()).includes(date) && (await head.textContent()).includes(version));
+      headings.push(await head.locator('h2').textContent());
+      await backTo('G06');
+    }
+    assert.notEqual(...headings);
+    return;
+  }
+  if(group==='G07') {
+    const contents=frame.locator('.fixture-layout details');
+    if(w===390) assert.equal(await contents.getAttribute('open'),null);
+    const allSteps=contents.locator('[data-step]');
+    assert.equal(await allSteps.count(),3);
+    const expected=await allSteps.last().getAttribute('data-step');
+    const query=await allSteps.last().textContent();
+    await primary.fill(query);
+    await contents.locator('[data-step="'+expected+'"]').press('Enter');
+    await frame.locator('#'+expected+':focus').waitFor();
+    await primary.fill('???');
+    assert.notEqual(await result.textContent(),before);
+    await recover.press('Enter');
+    assert.equal(await primary.inputValue(),'');
+    const focused=frame.locator('#'+expected+':focus');
+    await focused.waitFor();
+    assert.equal(await focused.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
+    return;
+  }
+  if(group==='G08') {
+    const topics=frame.locator('.fixture-layout > div:first-child details');
+    const messages=[];
+    for(const topic of await topics.all()) {
+      await topic.locator('summary').press('Enter');
+      messages.push(await topic.locator('p').textContent());
+    }
+    assert.equal(new Set(messages).size,3);
+    const sample=frame.locator('details[data-test=redacted]');
+    await sample.locator('summary').press('Enter');
+    assert.equal(await sample.locator('.record p').count(),3);
+    assert(await sample.locator('.record').isVisible());
+    return;
+  }
+  if(group==='G09') {
+    assert.equal(await frame.locator('.drafts section time').count(),2);
+    await frame.locator('a[href="#fixture-terms"]').press('Enter');
+    await frame.locator('#fixture-terms:focus').waitFor();
+    await primary.press('Enter');
+    const saved=await result.textContent();
+    assert.equal(await result.evaluate(()=>sessionStorage.getItem('vixie-review-example-v1')),'declined');
+    await frame.locator('[data-test=fixture]').selectOption('long');
+    assert.equal(await result.textContent(),saved);
+    await result.evaluate(()=>sessionStorage.removeItem('vixie-review-example-v1'));
+    await frame.locator('[data-test=fixture]').selectOption('failed');
+    await primary.press('Enter');
+    assert.notEqual(await result.textContent(),saved);
+    assert.equal(await result.evaluate(()=>sessionStorage.getItem('vixie-review-example-v1')),null);
+    await frame.locator('.fixture-layout a[href*="G05"]').press('Enter');
+    await isGroup('G05');
+    await backTo('G09');
+    return;
+  }
+  if(group==='G10') {
+    const exit=frame.locator('.demo-controls a');
+    assert(await frame.locator('.demo-controls a').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+    await primary.press('Enter');
+    const failure=await result.textContent();
+    assert.notEqual(failure,before);
+    const zoom=frame.locator('[data-test=zoom]');
+    await zoom.press('ArrowRight');
+    assert.equal(await zoom.inputValue(),'110');
+    assert.equal(await frame.locator('.demo-editor output').textContent(),'110%');
+    assert.equal(await result.textContent(),failure);
+    await frame.locator('[data-test=framing]').selectOption('left');
+    assert.equal(await result.textContent(),failure);
+    const input=frame.locator('[data-test=caption]');
+    if(w===390) {
+      const embedded=page.locator('[data-key="G10-proposal-390"] iframe');
+      try {
+        await embedded.evaluate(el=>{el.height=560;});
+        await frame.locator('[data-test=framing]').press('Tab');
+        assert(await input.evaluate(el=>el===document.activeElement));
+        await input.evaluate(el=>el.scrollIntoView({block:'center'}));
+        await input.fill('Still study');
+        assert(await input.evaluate(el=>{
+          const b=el.getBoundingClientRect();
+          return b.top>=0 && b.bottom<=innerHeight+1;
+        }));
+        await input.press('Enter');
+        assert.equal(await frame.locator('#framing-note').textContent(),'Still study');
+        await input.fill('Discard this');
+        await input.press('Escape');
+        assert.equal(await input.inputValue(),'Still study');
+        assert(await frame.locator('[data-test=framing]:focus').isVisible());
+      } finally {await embedded.evaluate(el=>{el.height=844;});}
+    }
+    await recover.press('Enter');
+    assert.notEqual(await result.textContent(),failure);
+    assert(await primary.evaluate(el=>document.activeElement===el));
+    await exit.press('Enter');
+    await isGroup('G08');
+    await backTo('G10');
+  }
+}
+
+async function interruptProbe(slug) {
+  const global=join(output,'ALL.json');
+  const before=await readFile(global).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+  const dir=join(output,slug,'interrupted');
+  await mkdir(dir);
+  const last=join(dir,'complete.json');
+  const good=JSON.stringify({groups:groupIds,state:'previous complete board'});
+  await writeFile(last,good,{flag:'wx'});
+  const child=fork(fileURLToPath(import.meta.url),['--interrupt-probe',slug],{windowsHide:true});
+  const done=once(child,'exit');
+  try {
+    const pending=await Promise.race([once(child,'message').then(([m])=>m),done.then(()=>null)]);
+    assert.equal(pending,'pending');
+    assert.equal(JSON.parse(await readFile(join(dir,'partial.json'),'utf8')).state,'capture incomplete');
+  } finally {
+    child.kill();
+    await done;
+  }
+  assert.equal(await readFile(last,'utf8'),good);
+  const after=await readFile(global).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+  assert.deepEqual(after,before,'Partial work replaced prior board');
+}
+
+async function verify(origin, allGroups) {
   for (const path of ['/check.mjs','/src/i18n/phase.ts','/%2e%2e%2fpackage.json','/package.json','/?cell=bad&width=390',
-    '/src/assets/phase-01/android_contact_after.webp','/status?cell=A-wide&width=390&locale=vi&os=linux&theme=light']) {
+    '/src/assets/phase-01/android_contact_after.webp','/status?cell=A-wide&width=390&locale=vi&os=linux&theme=light','/?group=G00&kind=proposal&width=390','/?group=G01&kind=installer&width=390']) {
     assert.equal((await fetch(origin + path)).status,404,path);
   }
   assert.equal((await fetch(origin,{method:'POST'})).status,405);
-  const dir = join(output, 'G02-' + Date.now() + '-' + process.pid);
+  const prefix = allGroups ? 'ALL' : 'G02';
+  const slug = prefix + '-' + Date.now() + '-' + process.pid;
+  const dir = join(output,slug);
   await mkdir(dir,{recursive:true});
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({viewport:{width:1600,height:1040}});
     page.setDefaultTimeout(8000);
+    if(allGroups)await verifyNaturalReading(browser,origin,dir);
+    const matrix = allGroups ? await compareMatrix(page,origin,dir) : [];
     const report = await inspect(page,origin,dir);
-    await writeFile(join(dir,'results.json'),JSON.stringify({revision,report},null,2));
-    const marker = join(output,'pending-' + process.pid + '.json');
-    await writeFile(marker,JSON.stringify({revision,dir:relative(output,dir)}));
-    await rename(marker,join(output,'G02.json'));
-    console.log('G02 PASS: 8 proposals, 4 references, ' + report.length + ' layout checks. ' + dir);
+    if (allGroups) await interruptProbe(slug);
+    await writeFile(join(dir,'results.json'),JSON.stringify({revision,report,matrix},null,2),{flag:'wx'});
+    const marker = join(output,'pending-' + slug + '.json');
+    await writeFile(marker,JSON.stringify({revision,dir:relative(output,dir)}),{flag:'wx'});
+    await rename(marker,join(output,prefix + '.json'));
+    console.log(prefix + ' PASS: 8 opening proposals, 4 references, ' + report.length +
+      ' opening checks; ' + matrix.length + ' matrix fixture checks. ' + dir);
   } finally { await browser.close(); }
 }
 
 const args = process.argv.slice(2).join(' ');
-assert(['--serve','--group G02'].includes(args),'Use --serve or --group G02');
-const local = await listen();
-try {
-  if (args === '--serve') {
-    console.log('VixieAI private review ' + local.origin + ' (Ctrl+C to close)');
-    await new Promise(resolve => { process.once('SIGINT',resolve); process.once('SIGTERM',resolve); });
-  } else await verify(local.origin);
-} finally { await local.close(); }
+if (/^--interrupt-probe ALL-\d+-\d+$/.test(args) && process.send) {
+  const attempt = join(output,args.split(' ')[1],'interrupted','partial.json');
+  await writeFile(attempt,JSON.stringify({state:'capture incomplete'}),{flag:'wx'});
+  process.send('pending');
+  // Hold until the parent interrupts the capture. Never publish from this path.
+  process.on('message',()=>{});
+} else {
+  assert(['--serve','--group G01','--group G02','--all'].includes(args),'Use --serve, --group G01, --group G02 or --all');
+  const local = await listen();
+  try {
+    if (args === '--serve') {
+      console.log('VixieAI private review ' + local.origin + ' (Ctrl+C to close)');
+      await new Promise(resolve => { process.once('SIGINT',resolve); process.once('SIGTERM',resolve); });
+    } else if(args==='--group G01') await verifyG01(local.origin);
+    else await verify(local.origin,args==='--all');
+  } finally { await local.close(); }
+}

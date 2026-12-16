@@ -1,11 +1,14 @@
 // Local only. A frame owns its real CSS viewport; the board never scales one.
 import { en, vi, revision, available } from '/fixture.mjs';
+import { groups, groupIds, mountGroup, validateManifest } from '/groups.mjs';
 
 const $ = (query, root = document) => root.querySelector(query);
 const all = (query, root = document) => [...root.querySelectorAll(query)];
 const variants = ['A-wide', 'A-close', 'B-wide', 'B-close', 'sketch', 'history'];
 const query = new URLSearchParams(location.search);
 const variant = query.get('cell');
+const group = query.get('group');
+const kind = query.get('kind');
 const width = Number(query.get('width'));
 const name = os => os === 'android' ? 'Android' : 'Windows';
 const studyVariants = variants.slice(0, 4);
@@ -19,14 +22,27 @@ function board() {
   const form = $('#controls');
   const control = key => form.elements.namedItem(key);
   if (innerWidth >= 1440) control('width').value = '1440';
+  validateManifest(groups);
+  const selection = document.createElement('label');
+  const selector = document.createElement('select');
+  for (const key of ['B-wide','B-close']) {
+    control('study').querySelector('option[value='+key+']').textContent =
+      'B · Continuous field / ' + (key==='B-wide'?'wide':'close') + ' safe crop';
+  }
+  selector.name = 'group';
+  for (const {id,name} of groups) selector.add(new Option(id + ' · ' + name,id));
+  selector.add(new Option('All ten groups','all'));
+  for (const option of selector.options) option.defaultSelected = option.value === 'G02';
+  selection.append('Comparison',selector);
+  form.prepend(selection);
   const views = [];
-  for (const treatment of variants) {
+  for (const {id:group,name} of groups) for (const treatment of group === 'G02' ? variants : ['history','sketch','proposal']) {
     for (const side of [390, 1440]) {
       const frame = document.createElement('iframe');
       const cell = document.createElement('article');
       const title = document.createElement('h2');
       const panel = document.createElement('div');
-      const id = 'G02-' + treatment + '-' + side;
+      const id = group + '-' + treatment + '-' + side;
       title.id = id;
       panel.className = 'pan';
       panel.setAttribute('role', 'region');
@@ -34,12 +50,12 @@ function board() {
       panel.tabIndex = 0;
       frame.width = side;
       frame.height = side === 390 ? 844 : 900;
-      frame.src = '/?cell=' + treatment + '&width=' + side;
+      const url = (group === 'G02' ? '/?cell=' + treatment : '/?group=' + group + '&kind=' + treatment) + '&width=' + side;
       cell.dataset.key = id;
       panel.append(frame);
       cell.append(title, panel);
       $('#studies').append(cell);
-      views.push({ frame, side, treatment, title, cell });
+      views.push({ frame, side, treatment, title, cell, group, name, url });
     }
   }
 
@@ -47,24 +63,42 @@ function board() {
     const settings = Object.fromEntries(new FormData(form));
     html.dataset.theme = settings.theme;
     html.dataset.motion = settings.motion;
-    for (const { cell, frame, title, treatment, side } of views) {
+    const homeOnly = settings.group === 'G02';
+    $('.scope').textContent = homeOnly
+      ? 'G02 · Compare the hand, eyes, lighthouse and launcher. References stay as captured.'
+      : 'Compare references and live proposals. Choose an example state inside each proposal.';
+    if (settings.group==='all' || (homeOnly && ['all','B-wide','B-close'].includes(settings.study)))
+      $('.scope').append(' B uses full-width Windows wallpaper at 1440 px. Android keeps a narrower portrait crop to protect eyes, hand and launcher.');
+    for (const key of ['study','guides','missing','stress']) {
+      control(key).disabled = !['G02','all'].includes(settings.group);
+      control(key).closest('label').hidden = control(key).disabled;
+    }
+    for (const { cell, frame, title, treatment, side, group, name: titleName, url } of views) {
       const history = treatment === 'history';
       const sketch = treatment === 'sketch';
       const source = history ? 'aec4c95' : sketch ? '8894129' : revision;
-      const locale = history ? 'en' : settings.locale;
+      const locale = history && group === 'G02' ? 'en' : settings.locale;
       const theme = history || sketch ? 'light' : settings.theme;
       const os = sketch || settings.os === 'auto' ? initialOS(side) : settings.os;
-      const state = history ? 'Reconstruction · portrait missing' : sketch ? 'Original capture' :
+      const state = history ? (group === 'G02' ? 'Reconstruction · portrait missing' : 'Gap · nearest historical entry') : sketch ? 'Original capture' :
         settings.missing || !available[os] ? 'Missing art' : 'Proposal';
       const label = [treatment, side + ' px', source, locale.toUpperCase(), theme,
-        history ? 'original English only' : name(os), state];
-      if (!history && !sketch && settings.stress) label.push('B10 · VI');
+        history ? (group === 'G02' ? 'original English only' : 'static reference') : name(os), state];
+      if (group !== 'G02') {
+        label.unshift(group, titleName);
+        if (!history && !sketch) label.push('initial view');
+      }
+      if (group === 'G02' && !history && !sketch && settings.stress) label.push('B10 · VI');
       title.textContent = frame.title = label.join(' · ');
-      Object.assign(cell.dataset, { revision: source, group: 'G02', width: side, locale,
+      Object.assign(cell.dataset, { revision: source, group, width: side, locale,
         theme, treatment, state, os: history ? 'none' : os });
-      cell.hidden = !['all', treatment].includes(settings.study) ||
+      cell.hidden = !['all', group].includes(settings.group) ||
+        (group === 'G02' && settings.group !== 'all' && !['all', treatment].includes(settings.study)) ||
         !['both', String(side)].includes(settings.width);
-      frame.contentWindow.postMessage(settings, location.origin);
+      if (!cell.hidden || group === 'G02') {
+        if (!frame.hasAttribute('src')) frame.src = url;
+        frame.contentWindow.postMessage(settings, location.origin);
+      }
     }
     $('#readout').textContent = views.filter(v => !v.cell.hidden).length +
       ' visible · Actual CSS pixels. Scroll within a study to inspect its full width.';
@@ -80,7 +114,7 @@ function board() {
   form.onchange = update;
   form.onreset = () => queueMicrotask(() => {
     update();
-    views.forEach(v => v.frame.contentWindow.scrollTo(0, 0));
+    views.forEach(v => { if (v.frame.hasAttribute('src')) v.frame.contentWindow.scrollTo(0, 0); });
   });
   update();
 }
@@ -188,11 +222,32 @@ function cell() {
   document.body.replaceChildren(variant === 'sketch' ? document.createElement('img') :
     $(variant === 'history' ? '#history' : '#home').content.cloneNode(true));
   if (!refs) {
-    for (const app of ['mail','image','globe','calendar','camera']) {
-      const icon = document.createElement('img');
-      icon.src = '/' + app + '.svg';
-      icon.alt = '';
-      $('.launcher').append(icon);
+    function fillLauncher(launcher) {
+      launcher.className = 'launcher';
+      launcher.setAttribute('aria-hidden','true');
+      for (const app of ['mail','image','globe','calendar','camera']) {
+        const icon = document.createElement('img');
+        icon.src = '/' + app + '.svg';
+        icon.alt = '';
+        launcher.append(icon);
+      }
+    }
+    fillLauncher($('.launcher'));
+    for (const image of all('[data-still]')) {
+      const surface=document.createElement('div');
+      surface.className='still-surface';
+      const launch=document.createElement('div');
+      fillLauncher(launch);
+      image.before(surface);
+      surface.append(image,launch);
+      if (image.dataset.still !== 'quiet_workspace') {
+        const pointer=document.createElement('img');
+        pointer.className='pointer';
+        pointer.src='/pointer.svg';
+        pointer.alt='';
+        pointer.setAttribute('aria-hidden','true');
+        surface.append(pointer);
+      }
     }
     $('.wallpaper').onerror = () => unavailable(true);
     $('.wallpaper').onload = annotate;
@@ -218,7 +273,9 @@ function cell() {
       if (!link) return;
       details.open = false;
     };
-    new ResizeObserver(annotate).observe($('.art'));
+    const watch=new ResizeObserver(annotate);
+    watch.observe($('.art'));
+    watch.observe($('.message'));
     media.addEventListener('change', refresh);
   }
   function select(value) {
@@ -256,6 +313,18 @@ function statusPage() {
   $('#back-to-study').href = back + '#cost_and_download';
   $('#recovery-guide').href = back + '#wallpaper_setup';
 }
-if (location.pathname === '/status') statusPage();
+if (groupIds.includes(group) && group !== 'G02' && ['proposal','history','sketch'].includes(kind) && [390,1440].includes(width)) {
+  const selected = mountGroup(group,kind,width,study,{en,vi,available});
+  if (parent !== window) {
+    window.addEventListener('message', e => {
+      if (e.origin === location.origin && e.source === parent) {
+        const {locale,theme,motion,os}=e.data;
+        if (['en','vi'].includes(locale) && ['light','dark'].includes(theme) &&
+            ['auto','android','windows'].includes(os)) selected.receive({locale,theme,motion,os});
+      }
+    });
+    parent.postMessage('ready',location.origin);
+  }
+} else if (location.pathname === '/status') statusPage();
 else if (variants.includes(variant) && [390, 1440].includes(width)) cell();
 else board();
