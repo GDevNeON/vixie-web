@@ -1,13 +1,20 @@
 import { defineConfig } from '@playwright/test';
 
+// Keep records and screenshots outside Playwright's per-run cleanup directory.
+const host = '127.0.0.1';
+const port = 43741;
+const baseURL = `http://${host}:${port}`;
+
 export default defineConfig({
   testDir: './e2e',
-  use: { baseURL: 'http://localhost:4321' },
+  outputDir: './test-results/phase-01/playwright',
+  workers: 2,
+  use: { baseURL },
   webServer: {
-    command: 'npm run build && npm run preview',
-    url: 'http://localhost:4321',
+    command: `npm run build && npm run preview -- --host ${host} --port ${port}`,
+    url: baseURL,
     timeout: 120_000,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
   },
   // Phase 2 Task 0-1 (V4): chromium-only viewport matrix sharing ONE webServer above.
   projects: [

@@ -68,6 +68,7 @@ function setLinks(os:Platform){
     if(a.hasAttribute('data-language')){
       url.search=location.search
       url.pathname=location.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+a.lang)
+      if(url.pathname==='/'+a.lang)url.pathname+='/'
       if(!url.pathname.startsWith('/'+a.lang+'/'))url.pathname='/'+a.lang+'/404/'
       url.hash=location.hash
     }
@@ -211,6 +212,7 @@ for(const a of languages){
     remember('locale',a.lang)
     const url=new URL(a.href)
     const block=reading.filter(el=>el.id!=='wallpaper_intro' && el.getBoundingClientRect().top<=Math.min(innerHeight*.2,48)).at(-1)
+      ?? (location.hash ? document.getElementById(location.hash.slice(1)) : null)
     url.hash=block?.id??''
     url.searchParams.set('resume',String(languages.indexOf(a)))
     url.searchParams.set('read',String(Math.round(block? -block.getBoundingClientRect().top : scrollY)))

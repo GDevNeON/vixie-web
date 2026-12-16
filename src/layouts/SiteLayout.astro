@@ -68,7 +68,8 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
         root.classList.add('js')
         root.dataset.os = [query.get('platform'),get('platform')].find(v=>v==='android'||v==='windows') ||
           (matchMedia('(max-width:760px)').matches?'android':'windows')
-        const theme = get('theme') || 'system'
+        const savedTheme = get('theme')
+        const theme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system'
         root.dataset.theme = theme
         root.classList.toggle('dark',theme==='dark'||(theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches))
         const topic = query.get('topic')
