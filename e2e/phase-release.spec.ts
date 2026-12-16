@@ -455,3 +455,354 @@ test('D.long-text A19: protected English download title at 320 and 390 with 200%
       .toMatch(/^(?:Download|Down \/ load)(?: | \/ )VixieAI$/);
   }
 });
+
+type ReleaseEntry = { platform: OS; date: string; en: string; vi: string; verified: true; id?: string };
+const entry = (platform: OS, date: string, en: string, vi: string, id?: string): ReleaseEntry =>
+  ({ platform, date, en, vi, verified: true, ...(id ? { id } : {}) });
+const dated = (lang: Lang, date: string) =>
+  new Intl.DateTimeFormat(lang, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date));
+
+async function announcements(page: Page, lang: Lang, expected: ReleaseEntry[]) {
+  const rows = page.locator('[data-news-list] > li');
+  await expect(rows).toHaveCount(expected.length);
+  for (const [i, item] of expected.entries()) {
+    const row = rows.nth(i);
+    const time = row.locator('time');
+    await expect(time).toHaveAttribute('datetime', item.date);
+    await expect(time).toHaveText(dated(lang, item.date));
+    await expect(row.locator('.release-meta')).toContainText(names[item.platform]);
+    await expect(row.locator('.release-title')).toHaveText(item[lang].trim());
+  }
+}
+
+test.describe('release notices outside UTC', () => {
+  test.use({ timezoneId: 'Pacific/Honolulu' });
+
+  for (const lang of ['en', 'vi'] as const) {
+    test('D.populated D.overflow D.zero-one-many D.long-text A10: UTC dates, tie order, plain long titles - ' + lang, async ({ page }) => {
+      const leap = entry('android', '2024-02-29', 'Leap day', 'Ng\u00e0y nhu\u1eadn');
+      const first = entry('android', '2026-05-01', 'First', 'M\u1ee5c th\u1ee9 nh\u1ea5t', 'shared');
+      const long = 'FixtureWord'.repeat(14);
+      const literal = '<em>Release fixture</em> ';
+      const next = entry('android', first.date, literal + long, 'Th\u00f4ng b\u00e1o ' + literal + long);
+      const windows = entry('windows', first.date, 'Windows only', 'Ch\u1ec9 Windows', 'shared');
+      const history = Array.from({ length: 6 }, (_, i) =>
+        entry('android', '2026-04-0' + (i + 1), 'Same title', 'C\u00f9ng ti\u00eau \u0111\u1ec1'));
+      await page.route(feed, route => route.fulfill({ json: { platforms: unknown, news: [
+        leap, first, windows, next, ...history, { ...next },
+        { ...first, date: '2026-12-31', en: 'Conflicting identity', vi: 'Conflicting identity' },
+        ...['2026-02-29', '2024-02-30', '2026-13-01', '2026-01-00', '2026-05-01T00:00:00Z', ''].map(date =>
+          entry('android', date, 'Invalid date', 'Invalid date')),
+        { ...first, id: 'missing-date', date: undefined },
+        { ...first, id: 'empty-vi', vi: '   ' }, { ...first, id: 'empty-en', en: '' },
+        { ...first, id: 'no-locale', en: undefined }, { ...first, id: 'wrong-locale-type', vi: 123 },
+        { ...first, id: 'unverified', verified: 'true' }, { ...first, id: 'hidden-draft', verified: false },
+        { ...first, id: 'wrong-platform', platform: 'ios' }, null,
+      ] } }));
+      const phone = page.viewportSize()!.width <= 760;
+      if (phone) await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto(download(lang, 'windows'));
+      // One Windows item shares Android's ID but is still a separate notice.
+      await announcements(page, lang, [windows]);
+      await expect(page.locator('[data-news-message]')).toHaveText('');
+      await page.locator('.download input[value=windows]').press('ArrowLeft');
+      await announcements(page, lang, [first, next, ...history.slice().reverse(), leap]);
+      await expect(page.locator('h2#releases')).toHaveCount(1);
+      await expect(page.locator('[data-news-list] em')).toHaveCount(0);
+      if (phone) {
+        await page.evaluate(async () => {
+          document.documentElement.style.fontSize = '200%';
+          await document.fonts.ready;
+        });
+        const errors = await page.locator('[data-news-list]').evaluate(list => {
+          const errors: string[] = [];
+          let lastBottom = list.getBoundingClientRect().top;
+          for (const row of list.querySelectorAll('li')) {
+            const bounds = row.getBoundingClientRect();
+            if (bounds.top < lastBottom - 1) errors.push('overlapping release rows');
+            lastBottom = bounds.bottom;
+            for (const item of row.querySelectorAll('time, .release-title')) {
+              const range = document.createRange();
+              range.selectNodeContents(item);
+              if (getComputedStyle(item).textOverflow === 'ellipsis' ||
+                  [...range.getClientRects()].some(r => r.left < Math.max(0, bounds.left) - 1 ||
+                    r.right > Math.min(innerWidth, bounds.right) + 1 || r.bottom > bounds.bottom + 1)) {
+                errors.push(item.textContent ?? item.tagName);
+              }
+            }
+          }
+          return errors;
+        });
+        expect(errors).toEqual([]);
+      }
+      const exit = page.locator(setup);
+      await page.locator('.download input[value=android]').press('Tab');
+      await expect(exit).toBeFocused();
+      if (phone) {
+        await expect.poll(() => exit.evaluate(link => {
+          const box = link.getBoundingClientRect();
+          const dock = document.querySelector('.action-bar.docked')?.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= (dock?.top ?? innerHeight) + 1;
+        })).toBe(true);
+      }
+      // The selected OS follows the keyboard user past the last release row.
+      await exit.press('Enter');
+      await expect(page).toHaveURL('/' + lang + '/?platform=android#wallpaper_setup');
+      await expect(page.locator('#wallpaper_setup h2')).toBeVisible();
+    });
+  }
+});
+
+test('D.empty D.zero-one-many: zero announcements identify where to check and keep setup', async ({ page }) => {
+  const states: Facts = { android: 'closed', windows: 'unverified' };
+  await page.route(feed, route => route.fulfill({ json: { platforms: states, news: [] } }));
+  await page.goto(download('vi', 'android'));
+  await selected(page, 'vi', 'android', states);
+  await announcements(page, 'vi', []);
+  await expect(page.locator('[data-news-message]')).toHaveText(vi['phase.news']);
+  await expect(page.locator('[data-news-retry]')).toBeHidden();
+  await expect(page.locator(setup)).toHaveAccessibleName(vi['phase.setupLink']);
+});
+
+test('D.error A10 A19: repeated retry keeps known facts, discards stale response, honors latest OS', async ({ page }) => {
+  await page.addInitScript(() => {
+    const count = { registrations: 0 };
+    Object.defineProperty(window, 'releaseTestListeners', { value: count });
+    document.addEventListener = new Proxy(document.addEventListener, {
+      apply(target, receiver, args) {
+        // Count release rendering's default listener, not the reveal cancellation listener with options.
+        if (args[0] === 'platformchange' && args[2] === undefined) count.registrations++;
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+  });
+  const lang = 'vi';
+  const states: Facts = { android: 'available', windows: 'paused' };
+  const android = entry('android', '2026-03-01', 'Android recovered', 'Android: \u0111\u00e3 kh\u00f4i ph\u1ee5c');
+  const windows = entry('windows', android.date, 'Windows recovered', 'Windows: \u0111\u00e3 kh\u00f4i ph\u1ee5c');
+  function gate() {
+    let resolve!: () => void;
+    const promise = new Promise<void>(release => { resolve = release; });
+    return { promise, resolve };
+  }
+  const stale = gate();
+  const newest = gate();
+  const staleDone = gate();
+  let attempts = 0;
+  await page.route(feed, async route => {
+    switch (++attempts) {
+      case 1:
+        await route.fulfill({ json: { platforms: states, news: null } });
+        break;
+      case 2:
+        await route.fulfill({ status: 503, body: '' });
+        break;
+      case 3:
+        try {
+          await stale.promise;
+          await route.fulfill({ json: { platforms: { android: 'closed', windows: 'closed' },
+            news: [entry('windows', '2026-12-31', 'Stale', 'Stale')] } });
+        } catch (error) {
+          if (!route.request().failure()) throw error;
+        } finally {
+          staleDone.resolve();
+        }
+        break;
+      case 4:
+        await newest.promise;
+        await route.fulfill({ json: { platforms: states, news: [android, windows] } });
+        break;
+      default:
+        await route.abort();
+    }
+  });
+  const updates = page.locator('[data-news]');
+  const message = updates.locator('[data-news-message]');
+  const retry = updates.getByRole('button', { name: vi['phase.retry'], exact: true });
+  try {
+    await page.goto(download(lang, 'android'));
+    await expect(message).toHaveText(vi['phase.newsError']);
+    await expect(message).toHaveAttribute('role', 'status');
+    await selected(page, lang, 'android', states);
+    const reason = (await message.boundingBox())!;
+    expect((await retry.boundingBox())!.y).toBeGreaterThanOrEqual(reason.y + reason.height - 1);
+
+    const failed = page.waitForResponse(r => new URL(r.url()).pathname === feed && r.status() === 503);
+    await retry.press('Enter');
+    await failed;
+    await expect(message).toHaveText(vi['phase.newsError']);
+    await expect(retry).toBeFocused();
+    await selected(page, lang, 'android', states);
+
+    await retry.press('Enter');
+    await expect.poll(() => attempts).toBe(3);
+    await expect(updates).toHaveAttribute('aria-busy', 'true');
+    const pendingCopy = await updates.getAttribute('data-retrying');
+    expect(pendingCopy).toBeTruthy();
+    await expect(message).toHaveText(pendingCopy!);
+    await page.locator('.download input[value=android]').press('ArrowRight');
+    await selected(page, lang, 'windows', states);
+    const aborted = page.waitForEvent('requestfailed', r => new URL(r.url()).pathname === feed);
+    await retry.press('Enter');
+    await expect.poll(() => attempts).toBe(4);
+    expect((await aborted).failure()?.errorText).toContain('ERR_ABORTED');
+    const current = page.locator('.download input[value=windows]');
+    await current.focus();
+    newest.resolve();
+    await announcements(page, lang, [windows]);
+    await expect(retry).toBeHidden();
+    await expect(updates).not.toHaveAttribute('aria-busy');
+    await expect(current).toBeFocused();
+
+    // Stale data would both change Windows' fact and replace its title.
+    stale.resolve();
+    await staleDone.promise;
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() =>
+      requestAnimationFrame(() => resolve()))));
+    await announcements(page, lang, [windows]);
+    await selected(page, lang, 'windows', states);
+    await current.press('ArrowLeft');
+    await announcements(page, lang, [android]);
+    await selected(page, lang, 'android', states);
+    expect(attempts).toBe(4);
+    expect(await page.evaluate(() =>
+      (window as unknown as { releaseTestListeners: { registrations: number } }).releaseTestListeners.registrations))
+      .toBe(1);
+  } finally {
+    stale.resolve();
+    newest.resolve();
+  }
+});
+
+test('D.error A19: Retry recovery preserves the full focus ring and native next Tab', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const recovery = Array.from({ length: 8 }, (_, i) => entry(
+    'windows', '2026-01-0' + (8 - i),
+    'Recovered release ' + (i + 1) + ': a long update title that must wrap across multiple lines on a narrow screen',
+    'Recovered release ' + (i + 1),
+  ));
+  let requests = 0;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(feed, async route => {
+    if (++requests === 1) await route.fulfill({ status: 503, body: '' });
+    else {
+      await held;
+      await route.fulfill({ json: { platforms: unknown, news: recovery } });
+    }
+  });
+
+  async function expectFullHalo(target: ReturnType<Page['locator']>, name: string) {
+    await expect(target).toBeFocused();
+    await expect.poll(() => target.evaluate(el => {
+      const style = getComputedStyle(el);
+      const weight = Number.parseFloat(style.outlineWidth);
+      if (!el.matches(':focus-visible') || style.outlineStyle === 'none' || style.outlineStyle === 'hidden' ||
+          style.outlineColor === 'rgba(0, 0, 0, 0)' || !(weight > 0)) return 'no visible focus outline';
+      const dock = document.querySelector('.action-bar.docked')?.getBoundingClientRect();
+      if (!dock) return 'dock did not engage';
+      const box = el.getBoundingClientRect();
+      const halo = Math.max(0, weight + Number.parseFloat(style.outlineOffset));
+      if (box.left - halo < 0 || box.right + halo > innerWidth ||
+          box.top - halo < 0 || box.bottom + halo > Math.min(innerHeight, dock.top)) {
+        return { top: box.top - halo, bottom: box.bottom + halo, left: box.left - halo,
+          right: box.right + halo, dock: dock.top, viewport: [innerWidth, innerHeight] };
+      }
+      return null;
+    }), { message: name + ' outline must fit above the dock at 200%' }).toBeNull();
+  }
+
+  try {
+    await page.goto(download('en', 'windows'));
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '200%';
+      await document.fonts.ready;
+    });
+    expect(await page.locator('html').evaluate(el => getComputedStyle(el).fontSize)).toBe('32px');
+    const updates = page.locator('[data-news]');
+    const retry = updates.getByRole('button', { name: en['phase.retry'], exact: true });
+    await expect(retry).toBeVisible();
+    await page.locator('.download input[value=windows]').press('Tab');
+    await expectFullHalo(retry, 'Retry');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => requests).toBe(2);
+    await expect(updates).toHaveAttribute('aria-busy', 'true');
+    await expect(retry).toBeFocused();
+    release();
+
+    await announcements(page, 'en', recovery);
+    await expect(retry).toBeHidden();
+    const heading = page.getByRole('heading', { level: 2, name: en['phase.updates'], exact: true });
+    await expect(heading).toHaveAttribute('id', 'releases');
+    await expectFullHalo(heading, 'Release updates');
+    // Run native navigation from the focus target the app chose.
+    await page.keyboard.press('Tab');
+    await expect(page.locator(setup)).toBeFocused();
+    expect(requests).toBe(2);
+  } finally {
+    release();
+  }
+});
+
+const waitingTopics = {
+  general: 'phase.waitBody',
+  creators: 'phase.creatorsWait',
+  privacy: 'phase.privacyWait',
+  terms: 'phase.termsWait',
+} as const;
+
+for (const lang of ['en', 'vi'] as const) {
+  test('D.empty A19: Explore fragments and four distinct waiting routes - ' + lang, async ({ page }) => {
+    const t = dictionary[lang];
+    const update = entry('windows', '2024-02-29', 'Windows release fixture', 'Th\u00f4ng b\u00e1o th\u1eed Windows');
+    await page.route(feed, route => route.fulfill({ json: { platforms: unknown, news: [update] } }));
+    const explore = '/' + lang + '/explore/?platform=windows';
+    await page.goto(explore + '#releases');
+    await expect(page.locator('#releases:target h2')).toHaveAccessibleName(t['phase.updates']);
+    await announcements(page, lang, [update]);
+    await expect(page.locator('main h1')).toHaveAccessibleName(t['phase.explore']);
+    await page.goto(explore + '#download');
+    const statusLink = page.locator('a#download:target');
+    await expect(statusLink).toHaveAccessibleName(t['phase.download'] + ' \u00b7 Windows');
+    await expect(statusLink).toHaveAttribute('href', download(lang, 'windows'));
+    await safe(page);
+    await statusLink.press('Enter');
+    await expect(page).toHaveURL(download(lang, 'windows'));
+    await selected(page, lang, 'windows', unknown);
+
+    for (const topic of Object.keys(waitingTopics) as Array<keyof typeof waitingTopics>) {
+      const query = (topic === 'general' ? '' : 'topic=' + topic + '&') + 'platform=windows';
+      const path = '/' + lang + '/coming-soon/?' + query;
+      await page.goto(path);
+      const body = page.locator('main');
+      await expect(page).toHaveURL(path);
+      await expect(body.getByRole('heading', { level: 1 })).toHaveAccessibleName(t['phase.waiting']);
+      await expect(body.locator('[data-topic-copy]:visible')).toHaveCount(1);
+      const reason = body.locator('[data-topic-copy="' + topic + '"]');
+      await expect(reason).toBeVisible();
+      await expect(reason).toHaveText(t[waitingTopics[topic]]);
+      const help = body.getByRole('link', { name: t['phase.openHelp'], exact: true });
+      const status = body.getByRole('link', { name: t['phase.download'] + ' \u00b7 Windows', exact: true });
+      await expect(help).toHaveAttribute('href', '/' + lang + '/docs/?platform=windows');
+      await expect(status).toHaveAttribute('href', download(lang, 'windows'));
+      await safe(page);
+      if (topic === 'general') {
+        await status.press('Enter');
+        await expect(page).toHaveURL(download(lang, 'windows'));
+      } else if (topic === 'terms') {
+        await help.press('Enter');
+        await expect(page).toHaveURL('/' + lang + '/docs/?platform=windows');
+        await expect(page.locator('#guides')).toBeVisible();
+      }
+    }
+
+    await page.goto('/' + lang + '/demo/?platform=windows');
+    const demo = page.locator('main');
+    await expect(demo.getByRole('heading', { level: 1 })).toHaveAccessibleName(t['phase.demoWait']);
+    await expect(demo.getByText(t['phase.demoBody'], { exact: true })).toBeVisible();
+    await expect(demo.locator('form, [contenteditable], [role="textbox"]')).toHaveCount(0);
+    await expect(demo.getByRole('link', { name: t['phase.example'], exact: true })).toHaveAttribute(
+      'href', '/' + lang + '/?platform=windows#companion_response');
+    await safe(page);
+  });
+}

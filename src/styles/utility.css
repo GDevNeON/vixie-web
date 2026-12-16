@@ -63,17 +63,63 @@
   letter-spacing:normal;
   margin-bottom:var(--space-2);
 }
-.release-note [data-news] {
+.release-note [data-news],
+.waiting-reason {
   border-top:1px solid var(--color-divider);
   padding-block-start:var(--space-2);
   transition:border-color var(--dur-hover) var(--ease);
 }
 .release-note:is(:focus-within,:target) [data-news],
-.release-note h2:target + [data-news] { border-color:var(--color-accent-text); }
-.release-note .secondary:focus-visible { text-decoration-thickness:2px; }
-.release-note .secondary { max-width:100%; }
-.release-copy .release-note .secondary { margin-top:var(--space-2); }
-.help .release-note .secondary { margin-top:var(--space-stack); }
+.release-note h2:target + [data-news],
+.waiting-reason:focus-within { border-color:var(--color-accent-text); }
+.release-note > h2[tabindex] { scroll-margin-block:var(--space-2); }
+.release-note > h2:focus-visible {
+  outline:2px solid var(--color-focus-ring);
+  outline-offset:var(--space-1);
+}
+.release-note .secondary:focus-visible,
+.waiting-reason .secondary:focus-visible { text-decoration-thickness:2px; }
+.release-actions {
+  display:flex;
+  flex-wrap:wrap;
+  column-gap:var(--space-stack);
+  margin-block-start:var(--space-2);
+}
+.release-actions a.secondary,.release-note [data-news-retry] {
+  max-width:100%;
+  text-align:start;
+}
+.release-note .release-actions a.secondary,.waiting-reason .release-actions a.secondary { margin:0;border:0; }
+.release-note [data-news-retry] { margin-block-start:var(--space-2); }
+
+[data-news-list] {
+  padding:0;
+  max-inline-size:65ch;
+  list-style:none;
+}
+[data-news-list] li + li {
+  border-block-start:1px solid var(--color-divider);
+  margin-block-start:var(--space-4);
+  padding-block-start:var(--space-4);
+}
+.release-meta {
+  display:flex;
+  flex-wrap:wrap;
+  column-gap:var(--space-4);
+  color:var(--color-text-muted);
+  font:400 var(--text-label)/1.5 var(--font-primary);
+}
+.release-meta time { font-variant-numeric:tabular-nums; }
+.release-title {
+  margin-block-start:var(--space-1);
+  overflow-wrap:anywhere;
+  font-weight:600;
+}
+.waiting-reason { max-inline-size:65ch; }
+
+@media (min-width:1024px) {
+  .release-page:has([data-news-list]:not([hidden])) > .scene { align-self:start; }
+}
 
 /* The static URL cannot select a device. SiteLayout supplies both plain
    route links; keep the two facts readable without a pretend selection. */

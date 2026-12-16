@@ -96,7 +96,7 @@ function iconCatalog() {
     }
   }
   for (const name of ['arrow-down', 'arrow-right', 'arrow-up-right', 'check', 'chevron-down', 'download',
-    'globe', 'menu', 'message-circle', 'monitor', 'moon', 'mouse-pointer', 'smartphone', 'sun', 'x']) add(lucide, name);
+    'globe', 'menu', 'message-circle', 'monitor', 'moon', 'mouse-pointer', 'rotate-ccw', 'smartphone', 'sun', 'x']) add(lucide, name);
   for (const name of ['calendar', 'camera', 'globe', 'image', 'mail']) add(fluent, name + '-24');
   for (const name of previewIcons) add(lucide, name);
   return result;

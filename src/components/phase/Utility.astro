@@ -19,9 +19,16 @@ const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload
       <h1 data-motion-owner="A19" aria-label={downloadHeading !== title ? title : undefined}>{downloadHeading}</h1>
       <Choices lang={lang} group="download"/>
       <section class="release-note" aria-labelledby="releases" data-motion-owner="A19">
-        <h2 id="releases">{t('updates')}</h2>
-        <p data-news data-motion-owner="A10" aria-live="polite">{t('news')}</p>
-        <a class="secondary" href={link.setup}>{t('setupLink')}<Icon name="arrow-right"/></a>
+        <h2 id="releases" tabindex="-1">{t('updates')}</h2>
+        <div data-news data-retrying={t('newsRetrying')} data-motion-owner="A10" role="group" aria-labelledby="releases">
+          <p data-news-message role="status">{t('news')}</p>
+          <ol data-news-list role="list" hidden></ol>
+          <button type="button" class="secondary" data-news-retry hidden>{t('retry')}<Icon name="rotate-ccw"/></button>
+        </div>
+        <div class="release-actions">
+          <a class="secondary" href={link.setup}>{t('setupLink')}<Icon name="arrow-right"/></a>
+          <a class="secondary" href={link.help}>{t('openHelp')}</a>
+        </div>
       </section>
     </div>
     <Scene lang={lang} kind="wallpaper_dozing" hero/>
@@ -43,9 +50,16 @@ const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload
   {page==='explore'&&<section class="utility help">
     <h1>{title}</h1>
     <section class="release-note" id="releases" data-motion-owner="A19">
-      <h2>{t('updates')}</h2>
-      <p data-news data-motion-owner="A10" aria-live="polite">{t('news')}</p>
-      <a class="secondary" id="download" data-download href={link.download}>{t('download')}<Icon name="arrow-right"/></a>
+      <h2 id="explore-release-title" tabindex="-1">{t('updates')}</h2>
+      <div data-news data-retrying={t('newsRetrying')} data-motion-owner="A10" role="group" aria-labelledby="explore-release-title">
+        <p data-news-message role="status">{t('news')}</p>
+        <ol data-news-list role="list" hidden></ol>
+        <button type="button" class="secondary" data-news-retry hidden>{t('retry')}<Icon name="rotate-ccw"/></button>
+      </div>
+      <div class="release-actions">
+        <a class="secondary" id="download" data-download href={link.download}>{t('download')}<Icon name="arrow-right"/></a>
+        <a class="secondary" href={link.help}>{t('openHelp')}</a>
+      </div>
     </section>
     <section><h2>{t('product')}</h2>
       <a class="secondary" href={link.response}>{t('example')}</a>
@@ -58,14 +72,18 @@ const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload
     </div>
     <Scene lang={lang} kind="wallpaper_contact"/>
   </section>}
-  {page==='coming-soon'&&<section class="utility message">
+  {page==='coming-soon'&&<section class="utility message waiting-page" data-motion-owner="A19">
     <h1>{title}</h1>
-    <p data-topic-copy="general">{t('waitBody')}</p>
-    <p data-topic-copy="creators">{t('creatorsWait')}</p>
-    <p data-topic-copy="terms">{t('termsWait')}</p>
-    <p data-topic-copy="privacy">{t('privacyWait')}</p>
-    <a class="secondary" href={link.help}>{t('openHelp')}<Icon name="arrow-right"/></a>
-    <a class="secondary" data-download href={link.download}>{t('download')}</a>
+    <div class="waiting-reason">
+      <p data-topic-copy="general">{t('waitBody')}</p>
+      <p data-topic-copy="creators">{t('creatorsWait')}</p>
+      <p data-topic-copy="terms">{t('termsWait')}</p>
+      <p data-topic-copy="privacy">{t('privacyWait')}</p>
+      <div class="release-actions">
+        <a class="secondary" href={link.help}>{t('openHelp')}<Icon name="arrow-right"/></a>
+        <a class="secondary" data-download href={link.download}>{t('download')}</a>
+      </div>
+    </div>
   </section>}
   {page==='404'&&<section class="utility message">
     <h1 data-android-error={t('androidMissing')}>{title}</h1>

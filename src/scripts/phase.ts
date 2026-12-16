@@ -521,7 +521,8 @@ function dock() {
 }
 function clearBottom(target: HTMLElement, shifted = false) {
   if (!bar.classList.contains('docked') || sheet.open || bar.contains(target) ||
-      target.id === 'main' || target === document.body || !visible(target)) return
+      target.id === 'main' || target === document.body || !visible(target) ||
+      target.hasAttribute('data-focus-without-scroll')) return
   const rect = (target.closest('label') ?? target).getBoundingClientRect()
   const edge = bar.getBoundingClientRect().top - 8
   if (rect.height > edge - 8) return
