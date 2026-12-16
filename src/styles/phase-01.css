@@ -125,10 +125,34 @@ html:has(dialog[open]) { overflow:hidden; }
 .comparison .outgoing {inset:0;margin:auto;}
 .wallpaper,.outgoing {display:block;width:100%;height:100%;object-fit:cover;object-position:75% 50%;}
 .opening .art {aspect-ratio:1.03;}
-.art.failed {visibility:hidden;}
-.image-fallback {position:absolute;inset:0;overflow:auto;display:grid;place-content:center;padding:var(--space-stack);background:var(--color-surface);}
-.image-fallback a {justify-self:start;}
-.art.failed + .image-fallback {z-index:4;}
+/* Keep the original crop as a minimum footprint. At text zoom the message,
+   never a nested scroller or an absolutely positioned layer, sets the height. */
+.scene:has(.art.failed) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:"caption" "media";
+}
+.scene.still:has(.art.failed) {grid-template-areas:"media" "caption";}
+.scene:has(.art.failed) figcaption {grid-area:caption;position:static;max-width:none;text-align:start;}
+.art.failed {grid-area:media;align-self:start;width:100%;visibility:hidden;}
+.scene img.wallpaper:not([src]),.scene[data-pending]:not([data-ready]) .art {visibility:hidden;}
+.image-fallback[hidden] {display:none;}
+.image-fallback:not([hidden]) {
+  grid-area:media;
+  display:grid;
+  align-content:center;
+  min-width:0;
+  gap:var(--space-3);
+  padding:var(--space-stack);
+  background:var(--color-surface);
+  border-block-start:1px solid var(--color-divider);
+  text-align:start;
+}
+.image-fallback [data-description] {display:block;margin-block-start:var(--space-2);max-width:52ch;}
+.fallback-actions {display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-5);}
+.fallback-actions a {max-width:100%;text-align:start;text-wrap:balance;}
+.image-fallback:focus-within,.scene[data-pending] figcaption {border-color:var(--color-accent-text);}
+.scene[data-pending] figcaption {text-decoration:underline dotted;text-underline-offset:var(--space-1);}
 .scene[data-picture=windows] [data-for=android],.scene[data-picture=android] [data-for=windows] {display:none!important;}
 :where(html) .scene[data-picture=windows] [data-for=windows],:where(html) .scene[data-picture=android] [data-for=android] {display:block!important;}
 .opening .art::before,.opening .art::after {content:"";position:absolute;z-index:2;width:50%;height:7%;background:var(--color-canvas);}
@@ -185,6 +209,15 @@ html:has(dialog[open]) { overflow:hidden; }
 .hint {display:block;max-width:46ch;}
 .comparison figure {position:absolute;width:31%;left:54%;top:50%;translate:0 -50%;text-align:left;}
 .comparison figure:not(:has(.failed)) {pointer-events:none;}
+.comparison figure:has(.art.failed) {
+  width:min(100%,38rem);
+  position:relative;
+  top:auto;
+  left:auto;
+  translate:none;
+  margin:var(--space-5) auto 0;
+}
+.comparison:has(.art.failed) .choice-copy {max-width:none;}
 .wallpaper_contact:not([data-picture=windows]) .art,
 .wallpaper_applied:not([data-picture=windows]) .art {aspect-ratio:2/3;max-width:17rem;margin-inline:auto;}
 .comparison figure:not([data-picture=windows]) {width:min(20%,16rem);left:58%;}

@@ -128,7 +128,7 @@ test('C.loading: Android Download works while the opening bitmap and status feed
     await page.goto('/vi/?platform=android', { waitUntil: 'domcontentloaded' });
     const intro = page.locator(opening);
     const localReview = process.env.VIXIE_REVIEW === '1' &&
-      process.env.VIXIE_PUBLIC !== '1' && process.env.VERCEL !== '1' && !process.env.VERCEL_URL;
+      process.env.VIXIE_PUBLIC !== '1' && process.env.VERCEL !== '1' && !Object.hasOwn(process.env, 'VERCEL_URL');
     const androidHero = localReview
       ? statSync(new URL('../src/assets/phase-01/android_wallpaper_dozing.webp', import.meta.url), { throwIfNoEntry: false })
       : undefined;

@@ -88,30 +88,59 @@ function endSwap(img:HTMLImageElement){
   swap.old.remove()
   swaps.delete(img)
 }
-function showFallback(img:HTMLImageElement){
+// A selected OS and the still on screen are distinct until decoding succeeds.
+// Keep the old crop, launcher, caption and alt together in the meantime.
+const decoding=new Map<HTMLImageElement,HTMLImageElement>()
+let pictureObserver:IntersectionObserver | undefined
+function cancelPictures(){
+  generation++
+  pictureObserver?.disconnect()
+  pictureObserver=undefined
+  for(const [displayed,candidate] of decoding){
+    if(candidate!==displayed)candidate.removeAttribute('src')
+  }
+  decoding.clear()
+}
+function markSettled(scene:HTMLElement,os:Platform){
+  scene.dataset.picture=os
+  delete scene.dataset.pending
+  scene.removeAttribute('aria-busy')
+}
+function showFallback(img:HTMLImageElement,os:Platform){
+  endSwap(img)
   const art=img.parentElement!
-  const fallback=art.nextElementSibling as HTMLElement
+  const scene=art.parentElement!
+  const fallback=scene.querySelector<HTMLElement>('.image-fallback')!
+  img.alt=img.getAttribute('data-alt-'+os)??''
+  img.removeAttribute('src')
+  delete scene.dataset.ready
   art.classList.add('failed')
   fallback.querySelector<HTMLElement>('[data-description]')!.textContent=img.alt
   fallback.hidden=false
+  markSettled(scene,os)
 }
 async function swapPicture(img:HTMLImageElement,os:Platform,version:number){
-  endSwap(img)
-  const src=img.dataset[os]!
+  const src=img.dataset[os]
+  if(!src || version!==generation)return
   const art=img.parentElement!
   const scene=art.parentElement!
-  const alt=img.getAttribute('data-alt-'+os)!
-  if(img.getAttribute('src')===src && !art.classList.contains('failed'))return
-  const next=new Image()
-  next.src=src
-  try {await next.decode()}catch{
-    if(version===generation){img.alt=alt;showFallback(img)}
+  const alt=img.getAttribute('data-alt-'+os)??''
+  const candidate=img.getAttribute('src')===src ? img : new Image()
+  decoding.set(img,candidate)
+  try {
+    if(candidate!==img)candidate.src=src
+    await candidate.decode()
+    if(!candidate.naturalWidth)throw Error('Empty wallpaper')
+  }catch{
+    if(version===generation)showFallback(img,os)
     return
+  }finally{
+    if(decoding.get(img)===candidate)decoding.delete(img)
   }
   if(version!==generation)return
   reveals?.settle(img)
   const rect=art.getBoundingClientRect()
-  if(!reduced.matches && typeof img.animate==='function' && img.naturalWidth && rect.bottom>0 && rect.top<innerHeight && !art.classList.contains('failed')){
+  if(candidate!==img && !reduced.matches && typeof img.animate==='function' && img.naturalWidth && rect.bottom>0 && rect.top<innerHeight && !art.classList.contains('failed')){
     // Keep the outgoing crop at its own aspect ratio, even across portrait / landscape.
     const old=new Image()
     old.src=img.currentSrc
@@ -125,14 +154,71 @@ async function swapPicture(img:HTMLImageElement,os:Platform,version:number){
     }
     art.after(old)
     const animation=old.animate([{opacity:1},{opacity:0}],{duration:180,easing:ease})
-    animation.onfinish=()=>endSwap(img)
+    animation.onfinish=()=>{if(swaps.get(img)?.animation===animation)endSwap(img)}
     swaps.set(img,{animation,old})
   }
-  scene.dataset.picture=os
   img.alt=alt
-  img.src=src
+  if(candidate!==img)img.src=src
   art.classList.remove('failed')
   scene.querySelector<HTMLElement>('.image-fallback')!.hidden=true
+  scene.dataset.ready=os
+  markSettled(scene,os)
+}
+function requestPictures(os:Platform){
+  cancelPictures()
+  const version=generation
+  // Observe the figure, not the image: a failed or unassigned image can be
+  // invisible and must still recover when the visitor chooses the other OS.
+  if('IntersectionObserver' in window){
+    pictureObserver=new IntersectionObserver((entries,observer)=>{
+      if(version!==generation)return
+      for(const entry of entries){
+        if(!entry.isIntersecting)continue
+        observer.unobserve(entry.target)
+        const img=entry.target.querySelector<HTMLImageElement>('img.wallpaper[data-android]')
+        if(img)void swapPicture(img,os,version)
+      }
+    })
+  }
+  for(const img of slides){
+    endSwap(img)
+    const scene=img.closest<HTMLElement>('[data-scene]')!
+    const src=img.dataset[os]
+    // The inline hero handler covers the gap before this module arrives.
+    img.onload=img.onerror=null
+    const unavailable=scene.dataset.unavailable===os
+    delete scene.dataset.unavailable
+    if(!src || unavailable){
+      showFallback(img,os)
+      continue
+    }
+    if(img.getAttribute('src')===src && img.complete && img.naturalWidth){
+      scene.dataset.ready=os
+      markSettled(scene,os)
+      continue
+    }
+    scene.dataset.pending=os
+    scene.setAttribute('aria-busy','true')
+    if(!scene.dataset.ready){
+      if(img.getAttribute('src')!==src)img.removeAttribute('src')
+      scene.dataset.picture=os
+      img.alt=img.getAttribute('data-alt-'+os)??''
+      img.parentElement!.classList.remove('failed')
+      scene.querySelector<HTMLElement>('.image-fallback')!.hidden=true
+    }
+    if(pictureObserver && !scene.classList.contains('opening'))pictureObserver.observe(scene)
+    else void swapPicture(img,os,version)
+  }
+}
+function selectPlayback(os:Platform){
+  resetPlayback()
+  const panel=document.querySelector<HTMLElement>('.playback')
+  if(!panel)return
+  const before=document.querySelector<HTMLImageElement>('.contact_before img.wallpaper')
+  const after=document.querySelector<HTMLImageElement>('.contact_after img.wallpaper')
+  const available=!!(before?.dataset[os] && after?.dataset[os] && after.getAttribute('data-full-'+os))
+  panel.hidden=!available
+  panel.querySelector<HTMLButtonElement>('[data-play]')!.disabled=!available
 }
 function select(os:Platform,manual=false){
   root.dataset.os=os
@@ -143,16 +229,11 @@ function select(os:Platform,manual=false){
     history.replaceState(history.state,'',url)
     remember('platform',os)
   }
-  resetPlayback()
-  generation++
-  for(const img of slides)void swapPicture(img,os,generation)
+  selectPlayback(os)
+  requestPictures(os)
   setLinks(os)
   document.dispatchEvent(new CustomEvent('platformchange',{detail:os}))
 }
-slides.forEach(img=>{
-  img.onerror=()=>{if(img.getAttribute('src')===img.dataset[current()])showFallback(img)}
-  if(img.complete&&!img.naturalWidth)showFallback(img)
-})
 groups.forEach(input=>input.onchange=()=>select(input.value as Platform,true))
 select(current())
 void releases()
@@ -246,7 +327,7 @@ if(resume){
 }else reveals=installReferenceReveals()
 addEventListener('pagehide',()=>{
   history.replaceState({...history.state,readY:scrollY},'')
-  generation++
+  cancelPictures()
   cancelFeedback()
   reveals?.stop()
 })
