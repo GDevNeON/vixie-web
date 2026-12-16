@@ -112,7 +112,7 @@ sheet.onkeydown = event => {
   if (event.key !== 'Tab' || event.metaKey || event.altKey || event.ctrlKey) return
   // Include exactly one stop per native radio group. Do not send a focused
   // dialog control into the browser chrome at the first or last Tab.
-  const stops = [...sheet.querySelectorAll<HTMLElement>('a[href],button:enabled,input:checked:enabled')].filter(visible)
+  const stops = [...sheet.querySelectorAll<HTMLElement>('a[href],button:enabled,input[type=radio]:checked:enabled,input[type=checkbox]:enabled')].filter(visible)
   const first = stops[0], last = stops.at(-1)
   const from = document.activeElement
   if (from === (event.shiftKey ? first : last)) {
@@ -162,6 +162,19 @@ for(const input of all<HTMLInputElement>('[name=theme]')){
     root.dataset.theme=input.value
     remember('theme',input.value)
     appearance()
+  }
+}
+// This control stores only the visitor's extra restriction. System
+// reduction always wins and must never appear to be a user override.
+const reduceMotion = document.querySelector<HTMLInputElement>('#reduce-motion')
+if (reduceMotion) {
+  const syncChoice = () => { reduceMotion.checked = reduced.choice === 'reduce' }
+  syncChoice()
+  reduced.addEventListener('change', syncChoice)
+  window.addEventListener('pageshow', syncChoice)
+  reduceMotion.onchange = () => {
+    reduced.setChoice(reduceMotion.checked ? 'reduce' : 'system')
+    syncChoice()
   }
 }
 function setLinks(os:Platform){
@@ -559,10 +572,14 @@ let readingFrame = 0
 function trackReading() {
   readingFrame = 0
   if (sheet.open) return
-  const line = lines.find(el => {
-    const rect = el.getBoundingClientRect()
-    return rect.bottom > 8 && rect.top <= 48
+  const candidates = lines.flatMap(el => {
+    const { top, bottom } = el.getBoundingClientRect()
+    return bottom > 8 && top <= 48 ? [{ el, top }] : []
   })
+  // Native anchors and translated restores place the new line at 24px.
+  // Do not mistake the last sliver of the preceding line for that arrival.
+  const aligned = candidates.find(row => Math.abs(row.top - 24) <= 1)
+  const line = (aligned ?? candidates[0])?.el
   if (!line || lastLine === line) return
   lastLine?.removeAttribute('data-reading-current')
   line.setAttribute('data-reading-current','')
@@ -648,6 +665,24 @@ if (origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
       const rect = control.getBoundingClientRect()
       if (trigger || (rect.top >= 0 && rect.bottom <= innerHeight)) {
         control.focus({ preventScroll:true })
+        // Native fragment traversal and focus restoration can finish on
+        // different turns. Reclaim only a blank focus handoff, never a
+        // new user action or a focus target the visitor already reached.
+        const handoff = new AbortController()
+        const options = { capture:true, once:true, signal:handoff.signal }
+        const cancel = () => handoff.abort()
+        document.addEventListener('pointerdown', cancel, options)
+        document.addEventListener('keydown', cancel, options)
+        window.addEventListener('pagehide', cancel, options)
+        const hadSheet = !!trigger
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const active = document.activeElement
+          if (!handoff.signal.aborted && sheet.open === hadSheet && visible(control) &&
+              (active === document.body || active === root || active === destination)) {
+            control.focus({ preventScroll:true })
+          }
+          cancel()
+        }))
         if (trigger) {
           const top = sheet.querySelector<HTMLElement>('.sheet-top')!.getBoundingClientRect().bottom
           const bottom = sheet.getBoundingClientRect().bottom

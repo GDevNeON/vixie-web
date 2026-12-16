@@ -1,3 +1,5 @@
+import { motion as reduced } from './reveals'
+
 // The two registered frames are the only playback source. No model or audio.
 export function playback(settle:(img:HTMLImageElement)=>void) {
   const panel=document.querySelector<HTMLElement>('.playback')
@@ -5,7 +7,6 @@ export function playback(settle:(img:HTMLImageElement)=>void) {
   const before=document.querySelector<HTMLImageElement>('.contact_before img.wallpaper')
   if (!panel || !before || !after) return () => {}
   const messages=JSON.parse(panel.dataset.labels!) as Record<string,string>
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   const button=panel.querySelector<HTMLButtonElement>('[data-play]')!
   const reset=panel.querySelector<HTMLButtonElement>('[data-reset]')!
   const status=panel.querySelector<HTMLElement>('[data-message]')!
@@ -84,20 +85,40 @@ export function playback(settle:(img:HTMLImageElement)=>void) {
   }
   button.onclick=()=>{
     if(state==='cancel'){clear();return}
-    if(state==='stop'){anim?.cancel();frame!.hidden=true;update('play','ready');return}
+    if (state === 'stop') { stopResponse(); return }
     if(state==='play'&&frame){
+      if (document.hidden) return
       settle(before)
       frame.hidden=false
-      if(reduced.matches){update('stop');return}
+      if (reduced.matches || typeof frame.animate !== 'function') { update('stop'); return }
       anim=frame.animate([{opacity:0},{opacity:1}],{duration:300,easing:'ease-out'})
       update('stop')
-      anim.onfinish=event=>{if(event.target===anim && state==='stop' && url)update('play','ready')}
+      anim.onfinish = event => {
+        if (event.target === anim && state === 'stop' && url) stopResponse()
+      }
       return
     }
     void load()
   }
   reset.onclick=()=>{clear();button.focus()}
-  reduced.addEventListener('change',()=>{if(reduced.matches && state==='stop')clear()})
+  function stopResponse() {
+    if (!frame || state !== 'stop') return
+    if (anim) {
+      anim.onfinish = null
+      anim.cancel()
+      anim = undefined
+    }
+    frame.hidden = true
+    update('play', 'ready')
+  }
+  reduced.addEventListener('change', () => {
+    // A new restriction settles an active effect, but keeps the requested
+    // asset and the same control. Increasing motion never restarts it.
+    if (reduced.matches && anim) stopResponse()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopResponse()
+  })
   window.addEventListener('pagehide',clear)
   clear()
   return clear

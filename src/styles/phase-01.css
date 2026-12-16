@@ -811,6 +811,40 @@ main.wrap:focus .hero h1::after { background:var(--color-accent); }
   transition:transform var(--dur-hover) var(--ease);
 }
 .sheet-body .appearance label:has(:checked)::after { transform:rotate(45deg); }
+/* Switching to strict motion must also cancel a CSS transition that
+   already started. Zero-duration tokens alone only govern future changes. */
+:root[data-motion=reduce],
+:root[data-motion=reduce] *,
+:root[data-motion=reduce] ::before,
+:root[data-motion=reduce] ::after,
+:root[data-motion=reduce] #sheet::backdrop { transition-property:none!important; }
+@media (prefers-reduced-motion:reduce) {
+  :root, :root *, :root ::before, :root ::after,
+  #sheet::backdrop { transition-property:none!important; }
+}
+/* Keep the extra preference visibly independent of the color radios.
+   The native checkbox stays visible in forced colors. */
+.sheet-body .appearance label.motion-choice {
+  flex:1 0 100%;
+  justify-content:flex-start;
+  text-align:start;
+  transition:none;
+}
+.sheet-body .appearance .motion-choice::after { content:none; }
+.sheet-body .appearance .motion-choice input {
+  appearance:auto;
+  position:static;
+  flex:none;
+  width:20px;
+  height:20px;
+  min-height:0;
+  opacity:1;
+  accent-color:var(--color-accent);
+  /* Give the native focus scroll room for the wrapped explanation. */
+  scroll-margin-block-end:calc(3.6 * var(--text-label));
+}
+.sheet-body .appearance .motion-choice input:focus-visible { outline:0; }
+.sheet-body #motion-hint { flex:1 0 100%; }
 @media (forced-colors:active) {
   :is(.site-nav,.sheet-body,.action-bar) .glyph {
     forced-color-adjust:none;

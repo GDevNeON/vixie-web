@@ -377,6 +377,8 @@ test('N.sheet: keyboard loop, three dismissals and same-page navigation have dis
   await expect(page.locator('#sheet input[value=dark]')).toBeChecked();
   await expect(page.locator('html')).toHaveClass(/\bdark\b/);
   await page.keyboard.press('Tab');
+  await expect(page.locator('#reduce-motion')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.locator('#sheet-download')).toBeFocused();
   await expect(page.locator('#sheet-download')).toHaveAttribute('href', '/vi/download/?platform=windows');
   await page.keyboard.press('Tab');
@@ -633,4 +635,289 @@ test.describe('touch and reduced motion', () => {
       await expect(page.locator('.site-nav.inside ' + row)).toBeVisible();
     }
   });
+});
+
+const motionChoice = '#reduce-motion';
+const motionRow = '.appearance > label.motion-choice';
+const motionHint = '#motion-hint';
+
+async function motionState(page: Page, reduced: boolean) {
+  await expect(page.locator('html')).toHaveAttribute('data-motion', reduced ? 'reduce' : 'normal');
+  await expect.poll(() => page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-mid')) === 0))
+    .toBe(reduced);
+}
+
+const savedMotion = (page: Page) => page.evaluate(() => localStorage.getItem('vixie.reduce'));
+
+async function focusMotion(page: Page) {
+  await page.locator('#sheet input[name=theme]:checked').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator(motionChoice)).toBeFocused();
+}
+
+async function motionHalo(page: Page) {
+  await expect.poll(() => page.locator(motionChoice).evaluate(el => {
+    const label = el.closest('label')!;
+    const style = getComputedStyle(label);
+    const width = parseFloat(style.outlineWidth);
+    const halo = width + parseFloat(style.outlineOffset);
+    const box = label.getBoundingClientRect();
+    const dialog = el.closest('dialog')!.getBoundingClientRect();
+    const cover = document.querySelector('#sheet .sheet-top')!.getBoundingClientRect();
+    return el.matches(':focus-visible') && style.outlineStyle !== 'none' && width >= 2 && halo >= 6 &&
+      box.left >= Math.max(0, dialog.left) + halo - 1 &&
+      box.right <= Math.min(innerWidth, dialog.right) - halo + 1 &&
+      box.top >= Math.max(cover.bottom, dialog.top) + halo - 1 &&
+      box.bottom <= Math.min(innerHeight, dialog.bottom) - halo + 1;
+  })).toBe(true);
+}
+
+test('A07: keyboard preference in the docked sheet persists through reload and back, never overrides OS reduce', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await visit(page, '/vi/docs/?platform=windows', 390, 844);
+  await motionState(page, false);
+  await bottom(page);
+  await docked(page);
+  const opener = page.locator(menu);
+  const checkbox = page.locator(motionChoice);
+  await opener.press('Enter');
+  await modal(page, opener);
+  await focusMotion(page);
+  await expect(checkbox).not.toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(checkbox).toBeChecked();
+  await expect(checkbox).toBeFocused();
+  await motionState(page, true);
+  expect(await savedMotion(page)).toBe('true');
+  await expect(page.locator('#sheet:modal')).toBeVisible();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('Space');
+  await expect(checkbox).not.toBeChecked();
+  await expect(checkbox).toBeFocused();
+  expect(await savedMotion(page)).toBe('false');
+  await motionState(page, true);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await motionState(page, false);
+  await page.keyboard.press('Space');
+  await motionState(page, true);
+  await page.keyboard.press('Escape');
+  await restored(page, opener);
+  await docked(page);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await motionState(page, true);
+  await opener.press('Enter');
+  await expect(checkbox).toBeChecked();
+  await expect(page.locator('#sheet-download')).toHaveAttribute('href', '/vi/download/?platform=windows');
+  await page.locator('#sheet-download').press('Enter');
+  await expect(page).toHaveURL(/\/vi\/download\/\?platform=windows$/);
+  await motionState(page, true);
+  await opener.press('Enter');
+  await focusMotion(page);
+  await page.keyboard.press('Space');
+  await motionState(page, false);
+  expect(await savedMotion(page)).toBe('false');
+  await page.goBack({ waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/\/vi\/docs\/\?platform=windows$/);
+  await motionState(page, false);
+  await opener.press('Enter');
+  await expect(checkbox).not.toBeChecked();
+  await expect(page.locator('html')).toHaveAttribute('data-os', 'windows');
+});
+
+test('A07: only an exact stored true reduces motion before the module loads', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await visit(page, '/en/docs/', 390, 844);
+  const modules = '**/_astro/*.js';
+  for (const raw of ['true', 'false', 'TRUE']) {
+    const held = new Set<string>();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.evaluate(raw => localStorage.setItem('vixie.reduce', raw), raw);
+    await page.route(modules, async route => {
+      if (route.request().resourceType() !== 'script') return route.continue();
+      held.add(route.request().url());
+      await gate;
+      await route.continue();
+    });
+    try {
+      await page.reload({ waitUntil: 'commit' });
+      const module = page.locator('script[type="module"][src^="/_astro/"]').first();
+      const src = new URL((await module.getAttribute('src'))!, page.url()).href;
+      await expect.poll(() => held.has(src)).toBe(true);
+      await expect.poll(() => page.evaluate(() => document.readyState)).toBe('interactive');
+      await motionState(page, raw === 'true');
+      await expect(page.locator(language)).toHaveAccessibleName(languages.vi);
+      await expect(page.locator('[data-menu]:visible:not(:disabled):not([aria-disabled="true"])')).toHaveCount(0);
+    } finally {
+      release();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+    await page.waitForLoadState('domcontentloaded');
+    await page.locator(menu).press('Enter');
+    if (raw === 'true') await expect(page.locator(motionChoice)).toBeChecked();
+    else await expect(page.locator(motionChoice)).not.toBeChecked();
+    expect(await savedMotion(page)).toBe(raw);
+  }
+});
+
+test('A07: blocked storage leaves a usable in-page preference, with OS reduce still mandatory', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    const read = Storage.prototype.getItem;
+    const write = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) {
+      if (key === 'vixie.reduce') throw new DOMException('Storage denied', 'SecurityError');
+      return read.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'vixie.reduce') throw new DOMException('Storage denied', 'SecurityError');
+      write.call(this, key, value);
+    };
+  });
+  await visit(page, '/en/docs/?platform=android', 390, 844);
+  await motionState(page, false);
+  await page.locator(menu).press('Enter');
+  await focusMotion(page);
+  await page.keyboard.press('Space');
+  await expect(page.locator(motionChoice)).toBeChecked();
+  await expect(page.locator(motionChoice)).toBeFocused();
+  await motionState(page, true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('Space');
+  await expect(page.locator(motionChoice)).not.toBeChecked();
+  await motionState(page, true);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await motionState(page, false);
+  await expect(page.locator('#sheet-download')).toHaveAttribute('href', '/en/download/?platform=android');
+  await page.keyboard.press('Escape');
+  await restored(page, page.locator(menu));
+});
+
+test.describe('A07 motion setting on touch', () => {
+  test.use({ hasTouch: true, reducedMotion: 'no-preference' });
+
+  test('320px with 200% text keeps both localized names, hint, hit target and focus halo', async ({ page }) => {
+    test.setTimeout(60_000);
+    for (const [locale, name, hint] of [
+      ['en', 'Reduce motion', 'When off, this site follows your device.'],
+      ['vi', 'Giảm chuyển động', 'Khi tắt, trang dùng cài đặt của thiết bị.'],
+    ] as const) {
+      await visit(page, '/' + locale + '/docs/', 320, 720, 200);
+      const opener = page.locator(menu);
+      await opener.tap();
+      await modal(page, opener);
+      const label = page.locator(motionRow);
+      const checkbox = page.getByRole('checkbox', { name, exact: true });
+      await expect(checkbox).toHaveId(motionChoice.slice(1));
+      await expect(checkbox).toHaveAccessibleDescription(hint);
+      await expect(page.locator(motionHint)).toHaveText(hint);
+      await expect(label).toHaveAttribute('data-motion-owner', 'A07');
+      await targets(page.locator('#sheet .appearance'));
+      const checked = await checkbox.isChecked();
+      await label.tap();
+      if (checked) await expect(checkbox).not.toBeChecked();
+      else await expect(checkbox).toBeChecked();
+      await motionState(page, !checked);
+      await page.keyboard.press('Tab');
+      await focusMotion(page);
+      await motionHalo(page);
+      await page.keyboard.press('Escape');
+      await restored(page, opener);
+    }
+  });
+});
+
+test('A07: reducing and restoring motion during a platform swap does not replay its cut', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await visit(page, '/en/?platform=android', 390, 844);
+  const scene = page.locator('#device_comparison figure.wallpaper_contact');
+  const picture = scene.locator('img.wallpaper');
+  const windowsAlt = (await picture.getAttribute('data-alt-windows'))!;
+  const hasStill = Boolean(await picture.getAttribute('data-windows'));
+  if (review) expect(hasStill).toBe(true);
+  await scene.scrollIntoViewIfNeeded();
+  if (hasStill) await expect(scene).toHaveAttribute('data-ready', 'android');
+
+  // Hold an authentic candidate decode; no new source, artwork or animation
+  // is injected. Public builds must still change the textual fallback.
+  await picture.evaluate((element, hasStill) => {
+    const img = element as HTMLImageElement;
+    const scene = img.closest('figure')!;
+    const probe = { decoding: false, cuts: 0 };
+    Reflect.set(scene, '__testMotionSwap', probe);
+    const watcher = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && node.matches('.outgoing,.match-seam')) probe.cuts++;
+        }
+      }
+    });
+    watcher.observe(scene, { childList: true, subtree: true });
+    if (!hasStill) return;
+    const url = new URL(img.dataset.windows!, location.href).href;
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = async function () {
+      if (this === img || this.src !== url) return decode.call(this);
+      probe.decoding = true;
+      const release = new Promise<void>(resolve => {
+        window.addEventListener('test-release-motion-swap', () => resolve(), { once: true });
+      });
+      await Promise.all([decode.call(this), release]);
+    };
+    window.addEventListener('test-release-motion-swap', () => {
+      HTMLImageElement.prototype.decode = decode;
+    }, { once: true });
+  }, hasStill);
+  const release = () => page.evaluate(() => window.dispatchEvent(new Event('test-release-motion-swap')));
+  const choice = page.locator('input[name=compare][value=windows]');
+  try {
+    await page.locator('input[name=compare][value=android]').press('ArrowRight');
+    await expect(choice).toBeFocused();
+    await expect(choice).toBeChecked();
+    await expect(page.locator('html')).toHaveAttribute('data-os', 'windows');
+    await scene.scrollIntoViewIfNeeded();
+    if (hasStill) {
+      await expect.poll(() => scene.evaluate(el => Reflect.get(el, '__testMotionSwap').decoding)).toBe(true);
+      await expect(scene).toHaveAttribute('data-picture', 'android');
+      await expect(scene).toHaveAttribute('aria-busy', 'true');
+    }
+    await docked(page);
+    const opener = page.locator(menu);
+    await opener.press('Enter');
+    await modal(page, opener);
+    await focusMotion(page);
+    const checkbox = page.locator(motionChoice);
+    await page.keyboard.press('Space');
+    await motionState(page, true);
+    await expect(checkbox).toBeChecked();
+    await expect(checkbox).toBeFocused();
+    await page.keyboard.press('Space');
+    await motionState(page, false);
+    await expect(checkbox).not.toBeChecked();
+    await expect(checkbox).toBeFocused();
+
+    await release();
+    await expect(scene).toHaveAttribute('data-picture', 'windows');
+    if (hasStill) {
+      await expect(scene).toHaveAttribute('data-ready', 'windows');
+      await expect(picture).toHaveAttribute('alt', windowsAlt);
+    } else {
+      await expect(scene.locator('.image-fallback [data-description]')).toHaveText(windowsAlt);
+    }
+    await settle(page);
+    expect(await scene.evaluate(el => Reflect.get(el, '__testMotionSwap').cuts)).toBe(0);
+    await expect(scene.locator('.outgoing,.match-seam')).toHaveCount(0);
+    await expect(checkbox).toBeFocused();
+    await expect(choice).toBeChecked();
+    await expect(page.locator('#sheet-download')).toHaveAttribute('href', '/en/download/?platform=windows');
+    await page.keyboard.press('Escape');
+    await restored(page, opener);
+  } finally {
+    await release();
+  }
 });

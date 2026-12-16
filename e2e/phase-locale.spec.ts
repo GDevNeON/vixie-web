@@ -501,3 +501,94 @@ test('D-12/D-16: approved N05, N06, N17, P01 exact copy; D03 stays off Home', as
   await expect(page.locator('#site_footer').getByRole('link', { name: vi['phase.updates'], exact: true }))
     .toHaveAttribute('href', /\/vi\/explore\/\?platform=windows#releases$/);
 });
+
+test('L.overflow: cold deep links keep the exact paragraph through a keyboard sheet switch', async ({ browser, baseURL }, info) => {
+  test.setTimeout(60_000);
+  const layouts = {
+    'chromium-phone': { width: 320, height: 568, enlarged: true },
+    'chromium-tablet': { width: 390, height: 844, enlarged: false },
+    'chromium-desktop': { width: 844, height: 390, enlarged: true },
+  };
+  const { width, height, enlarged } = layouts[info.project.name as keyof typeof layouts] ?? layouts['chromium-phone'];
+  const route = review ? reading : '/docs/';
+  for (const lang of ['vi', 'en'] as const) {
+    const other = lang === 'vi' ? 'en' : 'vi';
+    const cases = review ? [[0, false], [1, true]] as const : [[0, false], [0, true]] as const;
+    for (const [index, reduce] of cases) {
+      const hash = review ? '#paragraph-2-' + index : '#troubleshooting';
+      await test.step(lang + ' ' + hash + (reduce ? ' with Reduce motion' : ''), async () => {
+        // Each origin is a cold native hash navigation with no previous
+        // document, scroll restoration, preference or synthetic offset.
+        const page = await browser.newPage({ baseURL, viewport: { width, height }, reducedMotion: 'no-preference' });
+        try {
+          if (enlarged) await zoom(page);
+          await goto(page, pathFor(lang, route) + '?platform=windows' + hash);
+          await expect(page.locator('html')).toHaveCSS('font-size', enlarged ? '32px' : '16px');
+          await arrived(page, lang, route, 'windows', hash);
+          const subject = page.locator(hash);
+          if (review) {
+            await expect.poll(() => subject.evaluate(el => Math.abs(el.getBoundingClientRect().top - 24)))
+              .toBeLessThanOrEqual(3);
+            await expect(subject).toHaveText(copy[lang][index === 0 ? 'phase.articlePathsBody' : 'phase.articlePreview']);
+          } else {
+            await expect(subject.locator('h2')).toHaveText(copy[lang]['phase.trouble']);
+            await expect(subject.locator('h2')).toBeInViewport();
+          }
+          expect(await saved(page, 'locale')).toBeNull();
+          expect(await saved(page, 'reduce')).toBeNull();
+          const initialScroll = await page.evaluate(() => scrollY);
+          const opener = page.locator('#actions-menu');
+          if (width <= 760) await expect(opener).toBeInViewport({ ratio: .99 });
+          // Natural keyboard focus may reveal the non-docked mast in landscape.
+          await opener.press('Enter');
+          const modal = page.locator('#sheet:modal');
+          await expect(modal).toBeVisible();
+          await expect(page.locator('#sheet-close')).toBeFocused();
+          const preference = page.locator('#reduce-motion');
+          await expect(preference).not.toBeChecked();
+          if (reduce) {
+            await modal.locator('input[name=theme]:checked').focus();
+            await page.keyboard.press('Tab');
+            await expect(preference).toBeFocused();
+            await page.keyboard.press('Space');
+            await expect(preference).toBeChecked();
+            await page.keyboard.press('Tab');
+            await expect(page.locator('#sheet-download')).toBeFocused();
+            await page.keyboard.press('Tab');
+          } else {
+            await page.keyboard.press('Shift+Tab');
+          }
+          const link = page.locator('#sheet-language');
+          await expect(link).toBeFocused();
+          if (width <= 760) {
+            expect(Math.abs(await page.evaluate(() => scrollY) - initialScroll)).toBeLessThanOrEqual(1);
+          }
+          const effective = reduce ? 'reduce' : 'normal';
+          await expect(page.locator('html')).toHaveAttribute('data-motion', effective);
+          const outgoing = await switchTo(page, link, other, route, 'windows', hash);
+          expect(outgoing.searchParams.get('menu')).toBe('actions-menu');
+          if (review) expect(outgoing.searchParams.get('parent')).toBe('part-2');
+          await expect(modal).toBeVisible();
+          await expect(opener).toHaveAttribute('aria-expanded', 'true');
+          await expect(link).toBeFocused();
+          await expect(link).toHaveAccessibleName(languages[lang]);
+          if (reduce) await expect(preference).toBeChecked();
+          else await expect(preference).not.toBeChecked();
+          await expect(page.locator('html')).toHaveAttribute('data-motion', effective);
+          expect(await saved(page, 'reduce')).toBe(reduce ? 'true' : null);
+          expect(await saved(page, 'locale')).toBe(other);
+          await expect(page.locator('#sheet-download')).toHaveAttribute('href',
+            pathFor(other, '/download/') + '?platform=windows');
+          if (review) {
+            await paragraphStart(subject);
+            await expect(subject).toHaveText(copy[other][index === 0 ? 'phase.articlePathsBody' : 'phase.articlePreview']);
+          } else {
+            await expect(subject.locator('h2')).toHaveText(copy[other]['phase.trouble']);
+          }
+        } finally {
+          await page.close();
+        }
+      });
+    }
+  }
+});

@@ -41,6 +41,11 @@ const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_compar
       {(['system','light','dark'] as const).map(value=>
         <label data-motion-owner="A07"><input type="radio" name="theme" value={value} checked={value==='system'} />
           <Icon name={value==='system'?'monitor':value==='light'?'sun':'moon'}/>{t(value)}</label>)}
+      <label class="motion-choice" data-motion-owner="A07">
+        <input type="checkbox" name="reduce" id="reduce-motion" aria-describedby="motion-hint" />
+        {t('reduceMotion')}
+      </label>
+      <p class="label" id="motion-hint" data-motion-owner="A07">{t('reduceHint')}</p>
     </fieldset>
     <div class="sheet-actions" data-motion-owner="A06">
       <a id="sheet-download" class="primary" data-motion-owner="A05" data-download href={link.download}><Icon name="download"/>{t('download')}</a>
