@@ -457,6 +457,10 @@ async function compareMatrix(page,origin,dir) {
         for (const mode of fixtureModes) {
           await frame.locator('[data-test=fixture]').selectOption(mode);
           await frame.locator('.fixture[data-state='+mode+']').waitFor();
+          if(group==='G03' && ['normal','long'].includes(mode)) {
+            const loading=locale==='vi'?'Đang tải ảnh xem trước':'Loading preview';
+            assert.equal(await frame.locator('.fixture-layout h2').textContent(),loading);
+          }
           const geometry=await frame.locator('.fixture').evaluate(async root=>{
             await document.fonts.ready;
             const box=root.getBoundingClientRect();
@@ -475,7 +479,29 @@ async function compareMatrix(page,origin,dir) {
           if (geometry.columns!==null) assert.equal(geometry.columns,w===390?1:2);
           report.push({group,w,locale,theme,mode,...geometry});
         }
+        if(group==='G07' && theme==='light') {
+          await frame.locator('.fixture').evaluate(()=>history.replaceState(null,'',location.pathname+location.search));
+          await frame.locator('[data-test=fixture]').selectOption('normal');
+          await checkGuideReading(frame,w);
+        }
+        if(group==='G08' && theme==='light') {
+          for(const mode of ['minimum','normal']) {
+            await frame.locator('[data-test=fixture]').selectOption(mode);
+            await checkOpenHelpTopics(frame,locale,mode);
+          }
+        }
+        if(group==='G09' && theme==='light') {
+          const dates=frame.locator('.drafts section time');
+          assert.equal(await dates.count(),2);
+          const expected=new Intl.DateTimeFormat(locale==='vi'?'vi-VN':'en-US',{dateStyle:'long',timeZone:'UTC'});
+          for(const [i,day] of ['2026-09-14','2026-09-18'].entries()) {
+            assert.equal(await dates.nth(i).getAttribute('datetime'),day);
+            assert.equal(await dates.nth(i).textContent(),expected.format(new Date(day+'T00:00:00Z')));
+            assert.notEqual(await dates.nth(i).textContent(),day);
+          }
+        }
       }
+      if(group==='G07') await frame.locator('.fixture').evaluate(()=>history.replaceState(null,'',location.pathname+location.search));
       await frame.locator('[data-test=fixture]').selectOption('normal');
       await exercise(page,frame,group,w);
       await control('locale').selectOption('vi');
@@ -495,6 +521,72 @@ async function compareMatrix(page,origin,dir) {
   }
   assert.equal(report.length,288);
   return report;
+}
+
+async function checkOpenHelpTopics(frame,locale,mode) {
+  const topics=frame.locator('.fixture-layout > div:first-child > details > summary');
+  assert.equal(await topics.count(),mode==='minimum'?1:3);
+  const status=frame.locator('.fixture-status');
+  const idle=await status.textContent();
+  const label=locale==='vi'?'Chủ đề đang mở: ':'Open topics: ';
+  const first=(await topics.first().textContent()).trim();
+  const exact=text=>status.filter({hasText:new RegExp('^'+text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')}).waitFor();
+  await topics.first().press('Enter');
+  await exact(label+first);
+  if(mode==='normal'){
+    const second=(await topics.nth(1).textContent()).trim();
+    await topics.nth(1).press('Enter');
+    await exact(label+first+' · '+second);
+    await topics.nth(1).press('Enter');
+    await exact(label+first);
+  }
+  await topics.first().press('Enter');
+  await exact(idle);
+}
+
+async function checkGuideReading(frame,w) {
+  const search=frame.locator('input[data-test=primary]');
+  const result=frame.locator('.fixture-status');
+  const before=await result.textContent();
+  const contents=frame.locator('.fixture-layout details');
+  if(w===390) assert.equal(await contents.getAttribute('open'),null);
+  const links=contents.locator('[data-step]');
+  assert.equal(await links.count(),3);
+  const earlier=await links.nth(1).getAttribute('data-step');
+  const expected=await links.last().getAttribute('data-step');
+  const query=await links.nth(1).textContent();
+  await search.fill(query);
+  await contents.locator('[data-step="'+earlier+'"]').press('Enter');
+  await frame.locator('#'+earlier+':focus').waitFor();
+  // Native same-document fragment change, not the review board's TOC handler.
+  await frame.locator('html').evaluate((_,id)=>{location.hash=id;},expected);
+  const focused=frame.locator('#'+expected+':focus');
+  await focused.waitFor();
+  if(w===390) {
+    // Reproduce a partially clipped but reachable search box after reading.
+    const clipped=await search.evaluate(el=>{
+      const before=el.getBoundingClientRect();
+      window.scrollBy({top:before.top+15,behavior:'instant'});
+      const box=el.getBoundingClientRect();
+      return {top:box.top,bottom:box.bottom};
+    });
+    assert(clipped.top<6 && clipped.bottom>0,JSON.stringify(clipped));
+  }
+  await search.press('ArrowLeft');
+  const halo=await search.evaluate(async el=>{
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const box=el.getBoundingClientRect(), style=getComputedStyle(el);
+    const edge=parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset);
+    return {active:document.activeElement===el,style:style.outlineStyle,edge,
+      fits:box.top>=edge && innerHeight-box.bottom>=edge && box.left>=edge && innerWidth-box.right>=edge};
+  });
+  assert(halo.active && halo.style==='solid' && halo.edge>=6 && halo.fits,JSON.stringify(halo));
+  await search.fill('???');
+  assert.notEqual(await result.textContent(),before);
+  await frame.locator('[data-test=recover]').press('Enter');
+  assert.equal(await search.inputValue(),'');
+  await focused.waitFor();
+  assert.equal(await focused.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
 }
 
 async function exercise(page,frame,group,w) {
@@ -656,22 +748,7 @@ async function exercise(page,frame,group,w) {
     return;
   }
   if(group==='G07') {
-    const contents=frame.locator('.fixture-layout details');
-    if(w===390) assert.equal(await contents.getAttribute('open'),null);
-    const allSteps=contents.locator('[data-step]');
-    assert.equal(await allSteps.count(),3);
-    const expected=await allSteps.last().getAttribute('data-step');
-    const query=await allSteps.last().textContent();
-    await primary.fill(query);
-    await contents.locator('[data-step="'+expected+'"]').press('Enter');
-    await frame.locator('#'+expected+':focus').waitFor();
-    await primary.fill('???');
-    assert.notEqual(await result.textContent(),before);
-    await recover.press('Enter');
-    assert.equal(await primary.inputValue(),'');
-    const focused=frame.locator('#'+expected+':focus');
-    await focused.waitFor();
-    assert.equal(await focused.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
+    await checkGuideReading(frame,w);
     return;
   }
   if(group==='G08') {

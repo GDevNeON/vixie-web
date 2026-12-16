@@ -176,6 +176,10 @@ html:not(.js) .release-page .download .hint { text-decoration:none; }
 }
 
 /* Without scripts, expose the known pending topics without implying selection. */
+@media (max-width: 760px) {
+  /* Keep the destination close to the mast when the title wraps at text zoom. */
+  .wrap > .waiting-page { padding-block-start:var(--space-4); }
+}
 .waiting-page .waiting-topics {
   list-style:disc;
   margin-block:var(--space-2) 0;

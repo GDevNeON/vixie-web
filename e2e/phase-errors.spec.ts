@@ -88,7 +88,7 @@ async function watch(page: Page) {
 
 for (const lang of locales) {
   for (const colorScheme of ['light', 'dark'] as const) {
-    test(lang + ' cold Android miss: real 404, Help first, ' + colorScheme, async ({ page }) => {
+    test('E.error: ' + lang + ' cold Android miss: real 404, Help first, ' + colorScheme, async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       const ready = await watch(page);
       const path = androidMiss(lang);
@@ -111,13 +111,13 @@ test.describe('Static preview without JavaScript or optional media', () => {
   });
   for (const lang of locales) {
     for (const kind of ['android', 'unknown'] as const) {
-      test(lang + ' ' + kind + ' template is an addressable document', async ({ page }) => {
+      test('E.loading: ' + lang + ' ' + kind + ' template is an addressable document', async ({ page }) => {
         await open(page, template(lang, kind), 200);
         await checkDocument(page, lang, kind);
       });
     }
 
-    test(lang + ' missing route: preview returns bilingual HTML at status 404', async ({ page }) => {
+    test('E.loading: ' + lang + ' missing route: preview returns bilingual HTML at status 404', async ({ page }) => {
       await open(page, androidMiss(lang));
       await checkDocument(page, 'en', 'unknown', true);
       await page.locator(reasons(lang)).getByRole('link').first().click();
@@ -135,7 +135,7 @@ for (const path of [
   '/vi/unknown/',
   '/vi/unknown/?platform=%E0%A4%A&lang=fr&topic=android',
 ]) {
-  test('Only confirmed path segments choose locale and guide: ' + path, async ({ page }) => {
+  test('E.error: Only confirmed path segments choose locale and guide: ' + path, async ({ page }) => {
     const ready = await watch(page);
     const lang = path.startsWith('/vi/') ? 'vi' : 'en';
     await open(page, path);
@@ -161,7 +161,7 @@ test('A long miss stays private and readable without storage', async ({ page }) 
 
 const translated = template('vi', 'android');
 for (const problem of ['network', 'status', 'type', 'language', 'marker', 'kind'] as const) {
-  test('Rejected translation keeps bilingual exits: ' + problem, async ({ page }) => {
+  test('E.error: Rejected translation keeps bilingual exits: ' + problem, async ({ page }) => {
     const ready = await watch(page);
     await page.route(translated, async route => {
       if (route.request().resourceType() !== 'fetch') return route.continue();

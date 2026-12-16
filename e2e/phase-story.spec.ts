@@ -547,7 +547,7 @@ function resultSourceAllowed(os: OS) {
   } catch { return false; }
 }
 
-test('S.overflow: actual setup evidence gate, per-device zero through three and extra details', () => {
+test('S.partial S.overflow: actual setup evidence gate, per-device zero through three and extra details', () => {
   const counts = [
     [false, false, false], [true, false, false], [true, false, true], [true, true, true],
   ];
@@ -713,7 +713,7 @@ async function setupLayout(page: Page, checkOrder: boolean) {
 }
 
 for (const lang of ['en', 'vi'] as const) {
-  test('S.populated S.zero-one-many A17 A18: direct setup and truthful closing route · ' + lang,
+  test((review ? 'S.populated ' : 'S.empty ') + 'S.zero-one-many A17 A18: direct setup and truthful closing route · ' + lang,
     async ({ page }, info) => {
       const os = lang === 'en' ? 'android' : 'windows';
       const opposite = os === 'android' ? 'windows' : 'android';

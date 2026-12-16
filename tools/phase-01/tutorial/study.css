@@ -361,8 +361,26 @@ h1 { font-size: 2rem; line-height: 1.1; letter-spacing: -.035em; text-wrap: bala
 #pilot:has(#capture[data-render]) { max-width: none; padding: 0; margin: 0; }
 .pilot-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 32px; margin-bottom: 8px; }
 .pilot-head h1 { margin-right: auto; }
-#pilot-variants, #pilot-controls, #pilot-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#pilot-controls { padding-block: 12px; }
+#pilot-variants, #pilot-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#pilot-controls {
+  display: grid;
+  grid-template-columns: 7rem 9rem 7rem minmax(14rem,max-content) max-content;
+  gap: 8px;
+  align-items: center;
+  padding-block: 12px;
+}
+#pilot-motion-probe {
+  position: fixed;
+  inset: 0 auto auto 0;
+  inline-size: 1px;
+  block-size: 1px;
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #pilot-motion-probe { inline-size: 2px; }
+}
+#pilot-hint { min-block-size: 2lh; }
 #pilot a, #pilot-controls button, #pilot-cards button, #pilot-return, #pilot-inspect {
   display: inline-flex;
   align-items: center;
@@ -377,13 +395,40 @@ h1 { font-size: 2rem; line-height: 1.1; letter-spacing: -.035em; text-wrap: bala
 #pilot a[aria-current], #pilot-cards button[aria-current] { border-color: var(--blue); color: var(--blue); background: var(--surface); }
 #pilot :is(a,button,input,#pilot-viewport):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 #pilot button:disabled { opacity: .6; }
+#pilot-controls > button {
+  justify-content: center;
+  text-align: center;
+  block-size: 48px;
+  padding-inline: 8px;
+  min-width: 0;
+  line-height: 1.15;
+}
+#pilot-replay[data-reserved] { visibility: hidden; }
 #pilot-controls label { display: flex; min-height: 48px; align-items: center; gap: 8px; }
-#pilot-seek { width: min(32vw, 260px); accent-color: var(--blue); }
-#pilot-status { min-height: 1.5em; color: var(--soft); margin-bottom: 8px; }
+#pilot-frame { flex: none; }
+#pilot-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#pilot-seek { min-width: 0; width: min(32vw, 260px); accent-color: var(--blue); }
+#pilot-status { min-height: 1.5em; color: var(--soft); margin-block: 12px 8px; }
+@media (max-width: 760px) {
+  #pilot-controls { grid-template-columns: repeat(3,minmax(0,1fr)); max-width: 480px; }
+  #pilot-controls > label { grid-column: span 2; }
+}
+@media (max-width: 560px) {
+  #pilot-variants { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #pilot-variants > a {
+    justify-content: center;
+    text-align: center;
+    min-width: 0;
+    padding-inline: 8px;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+}
 #pilot-viewport { position: relative; margin-inline: auto; overflow: hidden; }
 #pilot-return { margin-top: 12px; }
 #pilot-inspect-panel { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 #pilot-live-cue { color: var(--ink); max-width: 58ch; }
+#pilot-preview:not([data-inspect]) #pilot-live-cue { display: none; }
 #pilot-inspect-chip { color: var(--blue); }
 #pilot-inspect-hint { color: var(--soft); }
 #pilot-preview[data-inspect] #pilot-inspect-panel {
@@ -439,3 +484,37 @@ h1 { font-size: 2rem; line-height: 1.1; letter-spacing: -.035em; text-wrap: bala
 #pilot-cards li { border-bottom: 1px solid var(--line); padding: 0 0 12px; }
 #pilot-cards p { margin-block: 6px; max-width: 72ch; }
 #pilot-cards small { color: var(--soft); font: 600 11px var(--mono); overflow-wrap: anywhere; }
+
+/* Parsed as visible descendants only when native scripting is off. */
+body > noscript:has(> #tutorial-static) { display: flow-root; }
+body > noscript:has(> #tutorial-static) ~ #study { display: none; }
+#tutorial-static {
+  width: min(100%, 72ch);
+  margin-inline: auto;
+  padding: 24px 16px 40px;
+}
+#tutorial-static .static-top { padding-bottom: 14px; border-bottom: 1px solid var(--ink); }
+#tutorial-static .static-badge { font-weight: 600; color: var(--blue); margin-bottom: 8px; }
+#tutorial-static .static-note { color: var(--soft); margin-top: 8px; }
+#tutorial-static nav { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+#tutorial-static nav > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 6px 12px;
+  border: 1px solid;
+  color: var(--ink);
+  background: var(--surface);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+#tutorial-static nav > a[aria-current] { color: var(--blue); border-color: var(--blue); }
+#tutorial-static nav > a:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+#tutorial-static .static-scenes { padding-inline-start: 24px; }
+#tutorial-static .static-scenes > li { border-bottom: 1px solid var(--line); padding-block: 10px 14px; }
+#tutorial-static .static-scenes h3 { margin: 0 0 6px; }
+#tutorial-static .static-scenes p { margin-bottom: 6px; }
+#tutorial-static .static-scenes small { color: var(--soft); overflow-wrap: anywhere; }
+#tutorial-static #character { scroll-margin-block-start: 12px; }
+#tutorial-static #character:not(:target),
+#tutorial-static:has(> #character:target) > #static-storyboard { display: none; }

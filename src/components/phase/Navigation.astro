@@ -11,12 +11,22 @@ const target=Astro.url.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+other)
 const languageHref = /^\/404(?:\.html)?\/?$/.test(target) ? '/' + other + '/404/' : target
 const openMenu=useTranslations(lang)('burger.open.label')
 const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_comparison':link[key]
+const pagePath=Astro.url.pathname.replace(/\/+$/,'')
+const currentPage=(key:'home'|'try'|'help'|'explore'|'download') =>
+  pagePath===link[key].split('?')[0].replace(/\/+$/,'') ? 'page' : undefined
+const sheetGroups=[
+  ['product','sheet-product-title',['home','compare','try']],
+  ['menuResources','sheet-resources-title',['help','explore','trouble','creator']],
+] as const
 ---
 <header class:list={['site-nav',{inside:!home}]} data-motion-owner="A03">
   <div class="wrap mast" data-motion-owner="A03">
-    <a class="logo" data-motion-owner="A03" href={link.home} aria-label={'VixieAI · '+t('home')}><Wordmark /></a>
+    <a class="logo" data-motion-owner="A03" href={link.home} aria-label={'VixieAI · '+t('home')}
+      aria-current={currentPage('home')}><Wordmark /></a>
     <nav class="nav-links" data-motion-owner="A04" aria-label={t('main')}>
-      {nav.map(key=><a href={destination(key)} data-motion-owner="A04" class:list={{extra:key==='compare'||key==='explore'}}>{t(key)}</a>)}
+      {nav.map(key=><a href={destination(key)} data-motion-owner="A04"
+        aria-current={key==='compare'?undefined:currentPage(key)}
+        class:list={{extra:key==='compare'||key==='explore'}}>{t(key)}</a>)}
     </nav>
     {home?<div class="utilities" data-motion-owner="A04">
       <a id="mast-language" class="lang-switch" data-motion-owner="A04" href={languageHref}
@@ -34,8 +44,21 @@ const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_compar
         aria-label={t('close')} data-close autofocus><Icon name="x"/></button>
     </div>
     <nav aria-labelledby="menu-title" data-motion-owner="A06">
-      {(['home',...nav,'trouble','creator'] as const).map(key=>
-        <a href={destination(key)} data-motion-owner="A06">{t(key)}<Icon name="arrow-up-right"/></a>)}
+      {sheetGroups.map(([heading,id,keys])=>(
+        <div class="sheet-task-group" data-motion-owner="A06">
+          <h3 class="sheet-task-title label" id={id} data-motion-owner="A06">{t(heading)}</h3>
+          <ul class="sheet-task-list" role="list" aria-labelledby={id} data-motion-owner="A06">
+            {keys.map(key=>(
+              <li data-motion-owner="A06">
+                <a href={destination(key)} data-motion-owner="A06"
+                  aria-current={key==='compare'||key==='trouble'||key==='creator'?undefined:currentPage(key)}>
+                  {t(key)}<Icon name="arrow-up-right"/>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </nav>
     <fieldset class="appearance" data-motion-owner="A07">
       <legend class="label">{t('appearance')}</legend>
@@ -49,9 +72,24 @@ const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_compar
       <p class="label" id="motion-hint" data-motion-owner="A07">{t('reduceHint')}</p>
     </fieldset>
     <div class="sheet-actions" data-motion-owner="A06">
-      <a id="sheet-download" class="primary" data-motion-owner="A05" data-download href={link.download}><Icon name="download"/>{t('download')}</a>
+      <a id="sheet-download" class="primary" data-motion-owner="A05" data-download href={link.download}
+        aria-current={currentPage('download')}><Icon name="download"/>{t('download')}</a>
       <a id="sheet-language" class="lang-switch" data-motion-owner="A04" data-language
         lang={other} hreflang={other} href={languageHref}><Icon name="globe"/>{otherName}</a>
     </div>
   </div>
 </dialog>
+
+<style>
+  .sheet-task-group + .sheet-task-group { margin-block-start:var(--space-4); }
+  .sheet-task-title { margin-block:0 var(--space-1); }
+  .sheet-task-list { list-style:none; padding:0; margin:0; }
+  .nav-links a[aria-current="page"], .sheet-body a[aria-current="page"] {
+    text-decoration:underline 2px currentColor;
+  }
+  .mast .logo[aria-current="page"]::after {
+    height:0;
+    border-block-end:2px solid currentColor;
+    transform:none;
+  }
+</style>

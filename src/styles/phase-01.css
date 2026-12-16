@@ -65,6 +65,8 @@ html[data-topic=creators] [data-topic-copy=creators]{display:block!important}
 .site-nav:not(.inside) .logo { margin-right:calc(20% - 144px); }
 .icon-button .glyph { width:var(--space-5);height:var(--space-5); }
 .lang-switch .glyph { width:var(--space-4);height:var(--space-4); }
+.dock-language { gap:var(--space-1); }
+.dock-language:focus-visible { text-decoration:underline 2px currentColor; }
 .action-bar,.plain-nav,.sheet-actions,.appearance,.play-actions {flex-wrap:wrap;}
 .hero .dock-language,.hero .dock-menu {display:none}
 .inside .action-bar {gap:var(--space-4)}
@@ -646,6 +648,7 @@ main.wrap:focus .hero h1::after { background:var(--color-accent); }
   .js .hero .action-bar .comparison-link .glyph { width:var(--space-4);height:var(--space-4); }
   .js .hero .action-bar .lang-switch { font:400 var(--text-label)/1.5 var(--font-primary);white-space:nowrap; }
   @container opening-actions (width < 23rem) {
+    .hero .action-bar:not(.docked) .dock-language .glyph { display:none; }
     .js .hero .action-bar .primary { padding-inline:var(--space-2); }
     .js .hero .action-bar .primary .glyph { display:none; }
   }
@@ -717,10 +720,16 @@ main.wrap:focus .hero h1::after { background:var(--color-accent); }
 :is(.mast,.sheet-body,.action-bar) .icon-button:focus-visible .glyph,
 :is(.mast,.sheet-body,.action-bar) .lang-switch:focus-visible .glyph { color:var(--color-accent-text); }
 :is(.mast,.sheet-body,.action-bar) .glyph { transition:color var(--dur-hover) var(--ease),transform var(--dur-hover) var(--ease); }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=reduce]) .dock-language:focus-visible .glyph { transform:translateX(2px); }
+}
 @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
   :root:not([data-motion=reduce]) .icon-button:hover .glyph { transform:translateY(-1px); }
   :root:not([data-motion=reduce]) .lang-switch:hover .glyph { transform:translateX(2px); }
   :root:not([data-motion=reduce]) .primary:hover .glyph { transform:translateY(1px); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=reduce]) .dock-language:active .glyph { transform:none; }
 }
 @media (max-width:760px) {
   .js .inside .action-bar { gap:var(--space-2); }
@@ -741,6 +750,15 @@ main.wrap:focus .hero h1::after { background:var(--color-accent); }
 @media (max-width:24rem) {
   .js :is(.hero,.inside) .action-bar.docked .primary { padding-inline:var(--space-2); }
   .js :is(.hero,.inside) .action-bar.docked .primary .glyph { display:none; }
+}
+
+/* Preserve one row at 390px with enlarged type when the language globe fits
+   only after shrinking decorative padding, never the names or hit targets. */
+@container opening-actions (width < 14rem) {
+  .hero .action-bar.docked .primary { padding-inline:var(--space-2);gap:var(--space-1); }
+}
+@container inside-mast (width < 14rem) {
+  .inside .action-bar.docked .primary { padding-inline:var(--space-2);gap:var(--space-1); }
 }
 
 /* Native links remain usable while the enhancement is loading. A hidden
@@ -802,8 +820,13 @@ main.wrap:focus .hero h1::after { background:var(--color-accent); }
   transition:transform var(--dur-hover) var(--ease);
 }
 .sheet-body .appearance label:has(:checked)::after { transform:rotate(45deg); }
-/* Switching to strict motion must also cancel a CSS transition that
+/* Strict motion and an atomic palette update must cancel a CSS transition
    already started. Zero-duration tokens alone only govern future changes. */
+:root[data-instant-paint],
+:root[data-instant-paint] *,
+:root[data-instant-paint] ::before,
+:root[data-instant-paint] ::after,
+:root[data-instant-paint] #sheet::backdrop,
 :root[data-motion=reduce],
 :root[data-motion=reduce] *,
 :root[data-motion=reduce] ::before,

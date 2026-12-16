@@ -80,6 +80,7 @@ const words = {
   fixture:['Example state','Trạng thái minh họa'],
   minimum:['Minimal','Tối giản'], normal:['Typical','Thông thường'], long:['Long labels','Nhãn dài'], failed:['Failure','Lỗi'],
   options:['Choices and recovery','Thao tác và khôi phục'],
+  openTopics:['Open topics','Chủ đề đang mở'],
   step1:['1. Open Library and Wallpaper','1. Mở Library và chọn Wallpaper'],
   step2:['2. Open Wallpaper Detail','2. Mở Detail của hình nền'], step3:['3. Review and leave','3. Kiểm tra rồi rời bản xem trước'],
   windowsTitle1:['1. Select Windows','1. Chọn Windows'],
@@ -100,7 +101,8 @@ const words = {
   paused:['Paused in this example. No installer is available.','Tạm dừng trong ví dụ này. Chưa có trình cài đặt.'],
   closed:['Closed in this example. No release is implied.','Chưa mở tải trong ví dụ này. Đây không phải bản phát hành.'],
   stopped:['Canceled. The still image remains available.','Đã hủy. Bạn vẫn xem được ảnh tĩnh.'],
-  loadingChoices:['You can still view the still image or stop loading.','Bạn vẫn có thể xem ảnh tĩnh hoặc dừng tải.'],
+  loadingTitle:['Loading preview','Đang tải ảnh xem trước'],
+  loadingChoices:['The still stays visible. You can stop loading.','Ảnh tĩnh vẫn hiển thị. Bạn có thể dừng tải.'],
   transfer:['Version and size','Phiên bản và dung lượng'],
   exampleCount:['Matching examples','Ví dụ phù hợp'],
   androidGuide:['Preview a wallpaper in Library','Xem trước hình nền trong Library'],
@@ -187,7 +189,7 @@ export function mountGroup(group, kind, width, settings, deps) {
     const result=state();
     const still=shot(side(),'contact_before',t('beforeAlt'));
     const heading=h('');
-    const titles={loading:t('loading'),failed:t('previewHelp'),closed:t('closed'),missing:t('notFound'),canceled:t('cancel'),ready:t('ready')};
+    const titles={loading:label('loadingTitle'),failed:t('previewHelp'),closed:t('closed'),missing:t('notFound'),canceled:t('cancel'),ready:t('ready')};
     const reasons=Object.keys(titles).map(key=>[key,label('reason'+key[0].toUpperCase()+key.slice(1))]);
     const chooser=choices(label('status'),reasons,active,value=>{active=value;paint();},'reason');
     const retry=button(t('retry'),()=>{active='ready';paint();help.focus();},{'data-test':'recover'});
@@ -280,7 +282,14 @@ export function mountGroup(group, kind, width, settings, deps) {
     const input=node('input',{type:'search','data-test':'primary','aria-label':label('search')});
     const list=node('ul',{class:'fixture-list'});
     function setStep(id) { active=app.activeStep=id; }
+    function syncHashStep() {
+      const id=location.hash.slice(1);
+      if(!ids.includes(id)||id===active)return false;
+      setStep(id);
+      return true;
+    }
     const reset=button(label('recoverStep'),()=>{
+      syncHashStep();
       input.value='';find();focus(document.getElementById(active));
     },{'data-test':'recover'});
     const steps=headingKeys.map((k,i)=>node('section',{id:ids[i],tabindex:-1},
@@ -301,26 +310,52 @@ export function mountGroup(group, kind, width, settings, deps) {
     const contents=node('details',{},node('summary',{},label('contents')),list);
     contents.open=width===1440||Boolean(fragment);
     input.addEventListener('input',()=>{if(input.value.trim())contents.open=true;find();});
+    let focusFrame=0;
+    input.addEventListener('focus',()=>{
+      cancelAnimationFrame(focusFrame);
+      focusFrame=requestAnimationFrame(()=>{
+        if(document.activeElement!==input)return;
+        const box=input.getBoundingClientRect();
+        const top=12, bottom=innerHeight-12;
+        const delta=box.top<top?box.top-top:box.bottom>bottom?box.bottom-bottom:0;
+        if(delta)window.scrollBy({top:delta,behavior:'instant'});
+      });
+    });
+    function followHashStep() {
+      if(!syncHashStep())return;
+      const target=steps[ids.indexOf(active)];
+      if(document.activeElement!==target)target.focus({preventScroll:true});
+    }
+    window.addEventListener('hashchange',followHashStep);
+    app.dispose=()=>{
+      window.removeEventListener('hashchange',followHashStep);
+      cancelAnimationFrame(focusFrame);
+    };
     find();
     const header=node('div',{},h(name(guide.os)+' · '+label(guide.title)),
       p(label('matchReview')+' '+label('sampleRelease')+' '+guide.code+' · '+name(guide.os)+' · '+guide.date));
     if(ids.includes(fragment)) requestAnimationFrame(()=> {
-      const target=document.getElementById(active);
-      if(target && document.activeElement===document.body) focus(target);
+      const target=steps[ids.indexOf(active)];
+      if(target?.isConnected && document.activeElement===document.body) focus(target);
     });
     return [node('div',{class:'fixture-layout reading'},node('div',{},node('label',{class:'field'},label('search'),input),result,reset,contents),
       node('article',{class:'steps'},header,...steps,link(t('download'),go('G05')+'#'+guide.os),link(t('openHelp'),go('G08'))))];
   }
 
   function help() {
-    const result = state(app.mode==='failed' ? label('failure') : label('options'));
+    const idle=label(app.mode==='failed'?'failure':'options');
+    const result=state(idle);
     const keys=app.mode==='minimum'?['missing']:['missing','refund','rights'];
     const entries=keys.map((k,i)=>{
       const details=note(label(k),label(k+'Body'));
       if(i===0)details.firstChild.dataset.test='primary';
-      details.addEventListener('toggle',()=>{if(details.open)result.textContent=label(k);});
       return details;
     });
+    function reportOpenTopics() {
+      const names=keys.filter((_key,i)=>entries[i].open).map(key=>label(key));
+      result.textContent=names.length?label('openTopics')+': '+names.join(' · '):idle;
+    }
+    for(const entry of entries)entry.addEventListener('toggle',reportOpenTopics);
     const record=node('details',{'data-test':'redacted'},
       node('summary',{},label('reviewRecord')),
       node('div',{class:'record'},h(label('exampleRecord')),p(label('exampleWork')),p(label('exampleRedacted')),p(label('exampleNext'))));
@@ -343,8 +378,10 @@ export function mountGroup(group, kind, width, settings, deps) {
       }
       result.textContent=label(saved?'declined':'draftLocal');
     },{'data-test':'primary'});
+    const dateLabel=new Intl.DateTimeFormat(settings.locale==='vi'?'vi-VN':'en-US',{dateStyle:'long',timeZone:'UTC'});
     function draft(id,key,date,copy) {
-      return node('section',{id,tabindex:-1},h(t(key)),node('time',{datetime:date},date),p(label('policy')),p(label(copy)));
+      const published=node('time',{datetime:date},dateLabel.format(new Date(date+'T00:00:00Z')));
+      return node('section',{id,tabindex:-1},h(t(key)),published,p(label('policy')),p(label(copy)));
     }
     const privacy=draft('fixture-privacy','privacy','2026-09-14','draftPrivacy');
     const terms=draft('fixture-terms','terms','2026-09-18','draftTerms');

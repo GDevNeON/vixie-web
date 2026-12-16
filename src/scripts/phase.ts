@@ -204,14 +204,18 @@ sheet.onclick = event => {
   }
 }
 root.setAttribute('data-shell-ready','')
+let paintTurn = 0
 function appearance(){
   const dark = root.dataset.theme === 'dark' || (root.dataset.theme === 'system' && theme.matches)
   if (dark === root.classList.contains('dark')) return
   // Set ink and paper in the same style change, not two low-contrast tweens.
+  const turn = ++paintTurn
   root.setAttribute('data-instant-paint','')
   root.classList.toggle('dark', dark)
-  void getComputedStyle(document.body).color
-  root.removeAttribute('data-instant-paint')
+  void document.body.offsetWidth
+  requestAnimationFrame(() => {
+    if (turn === paintTurn) root.removeAttribute('data-instant-paint')
+  })
 }
 theme.onchange=appearance
 for(const input of all<HTMLInputElement>('[name=theme]')){

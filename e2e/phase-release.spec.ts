@@ -745,10 +745,10 @@ test('D.error A19: Retry recovery preserves the full focus ring and native next 
 });
 
 const waitingTopics = {
-  general: 'phase.waitBody',
-  creators: 'phase.creatorsWait',
-  privacy: 'phase.privacyWait',
-  terms: 'phase.termsWait',
+  general: ['phase.waitBody', 'phase.waiting'],
+  creators: ['phase.creatorsWait', 'phase.creatorGuideTitle'],
+  privacy: ['phase.privacyWait', 'phase.privacy'],
+  terms: ['phase.termsWait', 'phase.termsOfUseTitle'],
 } as const;
 
 for (const lang of ['en', 'vi'] as const) {
@@ -776,11 +776,15 @@ for (const lang of ['en', 'vi'] as const) {
       await page.goto(path);
       const body = page.locator('main');
       await expect(page).toHaveURL(path);
-      await expect(body.getByRole('heading', { level: 1 })).toHaveAccessibleName(t['phase.waiting']);
+      const [reasonKey, headingKey] = waitingTopics[topic];
+      const heading = t[headingKey];
+      const title = (topic === 'general' ? heading : heading + ' \u00b7 ' + t['phase.waitingUnavailable']) + ' | VixieAI';
+      await expect(body.getByRole('heading', { level: 1 })).toHaveAccessibleName(heading);
+      await expect(page).toHaveTitle(title);
       await expect(body.locator('[data-topic-copy]:visible')).toHaveCount(1);
       const reason = body.locator('[data-topic-copy="' + topic + '"]');
       await expect(reason).toBeVisible();
-      await expect(reason).toHaveText(t[waitingTopics[topic]]);
+      await expect(reason).toHaveText(t[reasonKey]);
       const help = body.getByRole('link', { name: t['phase.openHelp'], exact: true });
       const status = body.getByRole('link', { name: t['phase.download'] + ' \u00b7 Windows', exact: true });
       await expect(help).toHaveAttribute('href', '/' + lang + '/docs/?platform=windows');
@@ -794,6 +798,17 @@ for (const lang of ['en', 'vi'] as const) {
         await expect(page).toHaveURL('/' + lang + '/docs/?platform=windows');
         await expect(page.locator('#guides')).toBeVisible();
       }
+    }
+
+    for (const topicQuery of ['topic=privacy&topic=terms', 'topic=policy-sentinel']) {
+      const path = '/' + lang + '/coming-soon/?';
+      await page.goto(path + topicQuery + '&platform=windows');
+      await expect(page.locator('html')).toHaveAttribute('data-shell-ready', '');
+      await expect(page.locator('html')).toHaveAttribute('data-topic', 'general');
+      await expect(page).toHaveURL(path + topicQuery + '&platform=windows');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(t['phase.waiting']);
+      await expect(page).toHaveTitle(t['phase.waiting'] + ' | VixieAI');
+      await expect(page.locator('main [data-topic-copy]:visible')).toHaveText(t['phase.waitBody']);
     }
 
     await page.goto('/' + lang + '/demo/?platform=windows');

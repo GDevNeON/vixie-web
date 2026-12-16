@@ -64,17 +64,22 @@ async function mountPilot() {
   byId('pilot-board-title').textContent = text.transcript;
   byId('pilot-crop-note').textContent = text.cropNote;
   byId('pilot-frame').textContent = text.frame;
-  const link = (id, href, label, current = false) => {
+  const link = (id, href, label, current = false, language) => {
     const anchor = document.createElement('a');
     anchor.href = href;
     anchor.textContent = label;
+    if (language) {
+      anchor.lang = language;
+      anchor.hreflang = language;
+    }
     if (current) anchor.setAttribute('aria-current','page');
     byId(id).append(anchor);
   };
   for (const p of ['android','windows']) {
     for (const l of ['vi','en']) {
       link('pilot-variants','/?player&platform=' + p + '&lang=' + l,
-        (p === 'android' ? 'Android' : 'Windows') + ' · ' + l.toUpperCase(), p === platform && l === locale);
+        (p === 'android' ? 'Android' : 'Windows') + ' · ' + (l === 'vi' ? 'Tiếng Việt' : 'English'),
+        p === platform && l === locale,l);
     }
   }
   const tracer = '/?lang=' + locale + '&from=' + platform;
@@ -119,7 +124,11 @@ async function mountPilot() {
       viewX, viewY, viewW, viewH, copyBox, pilot, capture, viewport, plane,
       preview, inspection, reduce, storyboard,
     });
-    if (!render) byId('pilot-controls').hidden = false;
+    if (!render) {
+      // Keep the full live transcript outside the preview and its stable control rows.
+      preview.after(byId('pilot-status'));
+      byId('pilot-controls').hidden = false;
+    }
     return player;
   } catch (error) {
     preview.hidden = true;
@@ -280,7 +289,10 @@ async function initPlayback({
 
   const range = byId('pilot-seek');
   const playButton = byId('pilot-play');
+  const replay = byId('pilot-replay');
+  const nextButton = byId('pilot-next');
   let frame = 0, paused = true, raf = 0, current;
+  let reduced = reduce.matches;
   function panToCue() {
     if (!inspecting || !current) return;
     const {scene} = scenes.get(current.id);
@@ -298,6 +310,7 @@ async function initPlayback({
     });
   }
   function seek(requested) {
+    if (!render) reconcileMotion();
     if (!Number.isInteger(requested) || requested < 0 || requested >= endFrame) throw RangeError('Frame outside 0–464');
     const {cue,pose:state} = posesByFrame[requested];
     frame = requested;
@@ -324,14 +337,28 @@ async function initPlayback({
         else button.removeAttribute('aria-current');
       }
     }
-    const next = byId('pilot-next');
-    const handoff = cue.nextState === null && document.activeElement === next;
-    next.disabled = cue.nextState === null;
-    if (handoff) range.focus({preventScroll:true});
     range.value = frame;
     range.setAttribute('aria-valuetext', text.frame + ' ' + frame + ' / 464');
     byId('pilot-count').textContent = frameCode(frame) + ' / 464';
+    if (!render) syncControls();
     return frame;
+  }
+
+  function syncControls() {
+    const focus = document.activeElement;
+    const terminal = frame === endFrame - 1;
+    const atStart = frame === 0;
+    playButton.disabled = reduced || terminal;
+    replay.disabled = atStart;
+    replay.toggleAttribute('data-reserved',atStart);
+    nextButton.disabled = current?.nextState === null;
+    if (focus === nextButton && nextButton.disabled) {
+      range.focus({preventScroll:true});
+    } else if (focus === replay && atStart) {
+      (playButton.disabled ? range : playButton).focus({preventScroll:true});
+    } else if (focus === playButton && playButton.disabled) {
+      (terminal && !reduced ? replay : range).focus({preventScroll:true});
+    }
   }
 
   function halt() {
@@ -368,13 +395,16 @@ async function initPlayback({
     }
   });
   function play() {
-    if (reduce.matches || render) return;
-    if (frame === endFrame-1) seek(0);
+    if (!render) reconcileMotion();
+    if (reduced || render || document.hidden || frame === endFrame-1) return;
     let start;
     const from = frame;
     paused = false;
     playButton.textContent = text.pause;
     function tick(now) {
+      // Check before advancing a frame even if the preference event is delayed.
+      reconcileMotion();
+      if (document.hidden) halt();
       if (paused) return;
       start ??= now;
       const next = Math.min(endFrame-1, from + Math.floor((now-start) * fps / 1000));
@@ -402,17 +432,34 @@ async function initPlayback({
     viewport.focus({preventScroll:true});
     (inspecting ? preview : viewport).scrollIntoView({block:'start',behavior:'instant'});
   });
-  const motionMode = () => {
-    playButton.disabled = reduce.matches;
-    byId('pilot-replay').textContent = reduce.matches ? text.restart : text.replay;
-    byId('pilot-hint').textContent = [text.inert, reduce.matches && text.static].filter(Boolean).join(' ');
-    if (reduce.matches) halt();
-  };
-  motionMode();
+  function reconcileMotion(force = false) {
+    const next = reduce.matches;
+    if (!force && reduced === next) return;
+    reduced = next;
+    replay.textContent = reduced ? text.restart : text.replay;
+    byId('pilot-hint').textContent = reduced ? text.static : text.inert;
+    if (reduced) halt();
+    if (!render) syncControls();
+  }
+  reconcileMotion(true);
   seek(0);
   if (!render) {
-    new ResizeObserver(fit).observe(pilot);
-    reduce.addEventListener('change',motionMode);
+    // Observe the preference while idle without polling or painting another control.
+    const preferenceProbe = document.createElement('span');
+    preferenceProbe.id = 'pilot-motion-probe';
+    preferenceProbe.setAttribute('aria-hidden','true');
+    pilot.append(preferenceProbe);
+    const observer = new ResizeObserver(entries => {
+      if (entries.some(entry => entry.target === preferenceProbe)) reconcileMotion();
+      if (entries.some(entry => entry.target === pilot)) fit();
+    });
+    observer.observe(pilot);
+    observer.observe(preferenceProbe);
+    reduce.addEventListener('change',() => reconcileMotion());
+    document.addEventListener('visibilitychange',() => {
+      if (document.hidden) halt();
+      else reconcileMotion();
+    });
   }
   return {seek, sheet, get frame() { return frame; }};
 }

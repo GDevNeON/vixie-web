@@ -75,7 +75,21 @@ const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload
     <Scene lang={lang} kind="wallpaper_contact"/>
   </section>}
   {page==='coming-soon'&&<section class="utility message waiting-page" data-motion-owner="A19">
-    <h1>{title}</h1>
+    <h1 data-waiting-title-creators={t('creatorGuideTitle')} data-waiting-title-privacy={t('privacy')}
+      data-waiting-title-terms={t('termsOfUseTitle')} data-waiting-status={t('waitingUnavailable')}>{title}</h1>
+    <script is:inline>
+      (() => {
+        const heading = document.currentScript?.previousElementSibling
+        const topic = document.documentElement.dataset.topic
+        if (!(heading instanceof HTMLHeadingElement) ||
+            (topic !== 'creators' && topic !== 'privacy' && topic !== 'terms')) return
+        const title = heading.getAttribute('data-waiting-title-' + topic)
+        const status = heading.dataset.waitingStatus
+        if (!title || !status) return
+        heading.textContent = title
+        document.title = title + ' \u00b7 ' + status + ' | VixieAI'
+      })()
+    </script>
     <div class="waiting-reason">
       <p data-topic-copy="general">{t('waitBody')}</p>
       <p data-topic-copy="creators">{t('creatorsWait')}</p>

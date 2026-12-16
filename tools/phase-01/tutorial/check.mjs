@@ -35,14 +35,111 @@ function allowedPath(raw) {
   return match?.[1] ?? tracer?.[1];
 }
 
+const staticMarker = '<!-- native static study -->';
+const staticText = {
+  en: {
+    title: 'Library walkthrough',
+    notice: 'JavaScript is off. This text-only storyboard does not change your device.',
+    language: 'Language', links: 'Other examples',
+    companionTitle: 'Companion (Android)',
+    companionEnd: 'This separate example ends in Companion.',
+  },
+  vi: {
+    title: 'Hướng dẫn sử dụng Library',
+    notice: 'JavaScript đang tắt. Bảng phân cảnh dạng văn bản này không thay đổi thiết bị của bạn.',
+    language: 'Ngôn ngữ', links: 'Ví dụ khác',
+    companionTitle: 'Companion (Android)',
+    companionEnd: 'Ví dụ riêng này dừng ở Companion.',
+  },
+};
+
+function escapeHtml(value) {
+  return value.replace(/[&<>"']/g, character => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;',
+  })[character]);
+}
+
+function nativeStudy(template, kind, platform, locale) {
+  const c = pilotCopy[locale];
+  const t = staticText[locale];
+  const viewPlatform = kind === 'player' ? platform : 'android';
+  const platformTitle = value => value === 'android' ? 'Android' : 'Windows';
+  const languageTitle = value => value === 'en' ? 'English' : 'Tiếng Việt';
+  const playerURL = (p,l) => '/?player&platform=' + p + '&lang=' + l;
+  const tracerURL = l => '/?lang=' + l + '&from=' + platform;
+  const href = (url, label, language, current = false) =>
+    '<a href="' + escapeHtml(url) + '"' +
+    (language ? ' lang="' + escapeHtml(language) + '" hreflang="' + escapeHtml(language) + '"' : '') +
+    (current ? ' aria-current="page"' : '') + '>' + escapeHtml(label) + '</a>';
+  const nav = (className,label,links) =>
+    '<nav class="' + className + '" aria-label="' + escapeHtml(label) + '">' + links + '</nav>';
+  const languageLinks = fragment => nav('static-language',t.language,
+    ['vi','en'].map(l => href(tracerURL(l) + fragment, languageTitle(l), l, l === locale)).join(''));
+  const frame = value => String(value).padStart(3,'0');
+  const cues = validatePilot(pilotShots(viewPlatform,locale));
+  const rows = cues.map(shot => {
+    const [title,description] = c[shot.cueKey];
+    const evidence = c.source + ': ' + shot.sourceWidget + ' · f' + frame(shot.startFrame) + '–' + frame(shot.endFrame - 1);
+    return '<li><h3>' + escapeHtml(title) + '</h3><p>' + escapeHtml(description) + '</p><small>' +
+      escapeHtml(evidence) + '</small></li>';
+  }).join('');
+  const variantLinks = kind === 'player' ? nav('static-variants',c.variant,
+    ['android','windows'].flatMap(p => ['vi','en'].map(l =>
+      href(playerURL(p,l),platformTitle(p) + ' · ' + languageTitle(l),l,p === platform && l === locale))).join('')) : '';
+  const character = kind === 'tracer' ?
+    '<section id="character" aria-labelledby="static-companion-title">' +
+      '<h2 id="static-companion-title">' + escapeHtml(t.companionTitle) + '</h2>' +
+      languageLinks('#character') + '<p>' + escapeHtml(copy[locale].companionText) + '</p>' +
+      '<p>' + escapeHtml(t.companionEnd) + '</p>' +
+      nav('static-links',t.links,href(tracerURL(locale),c.tracer)) + '</section>' : '';
+  const localLinks = kind === 'player' ?
+    href(tracerURL(locale),c.tracer) + href(tracerURL(locale) + '#character',c.companion) :
+    href(tracerURL(locale) + '#character',c.companion);
+  const title = kind === 'player' ? c.name : t.title;
+  const html = '<noscript><main id="tutorial-static" data-view="' + kind + '" lang="' + locale + '">' +
+    '<header class="static-top"><p class="static-badge">' + escapeHtml(platformTitle(viewPlatform) + ' · ' + c.simulation) +
+    '</p><h1>' + escapeHtml(title) + '</h1><p class="static-note">' + escapeHtml(t.notice) + '</p></header>' +
+    variantLinks +
+    '<section id="static-storyboard" aria-labelledby="static-story-title"><h2 id="static-story-title">' +
+      escapeHtml(c.transcript) + '</h2>' + (kind === 'tracer' ? languageLinks('') : '') +
+      '<ol class="static-scenes">' + rows + '</ol>' + nav('static-links',t.links,localLinks) + '</section>' +
+    character + (kind === 'tracer' ? nav('static-return',t.links,
+      href(playerURL(platform,locale),copy[locale].returnToStoryboard)) : '') + '</main></noscript>';
+  return Buffer.from(template.replace(staticMarker, () => html)
+    .replace('<html lang="en">','<html lang="' + locale + '">')
+    .replace(/<title>[^<]*<\/title>/, () => '<title>VixieAI · ' + escapeHtml(title) + '</title>'));
+}
+
+function staticDocumentKey(raw) {
+  // Only called on a validated HTML request. Fragments are resolved by :target.
+  const query = raw.indexOf('?');
+  const params = new URLSearchParams(query < 0 ? '' : raw.slice(query + 1));
+  if (params.get('render') === '1') return null;
+  const player = params.has('player');
+  const platform = (player ? params.get('platform') : params.get('from')) === 'windows' ? 'windows' : 'android';
+  const locale = params.get('lang') === 'vi' ? 'vi' : 'en';
+  return [player ? 'player' : 'tracer',platform,locale].join(':');
+}
+
 // No generic directory server, project artifact tree, remote requests or catch-all fallback.
 export async function startStudy() {
   const allowed = new Map();
   for (const [url, [path, type]] of files) {
     allowed.set(url, { bytes: await readFile(resolve(here, path)), type });
   }
+  const template = allowed.get('/').bytes.toString('utf8');
+  if (template.split(staticMarker).length !== 2) throw Error('Expected one native study slot');
+  const staticDocuments = new Map();
+  for (const kind of ['player','tracer']) {
+    for (const platform of ['android','windows']) {
+      for (const locale of ['en','vi']) {
+        staticDocuments.set([kind,platform,locale].join(':'),nativeStudy(template,kind,platform,locale));
+      }
+    }
+  }
   const server = createServer((request, response) => {
-    const file = allowed.get(allowedPath(request.url));
+    const path = allowedPath(request.url);
+    const file = allowed.get(path);
     if (request.headers.host !== server.address().address + ':' + server.address().port ||
         request.method !== 'GET' || !file) {
       response.writeHead(404).end();
@@ -54,7 +151,9 @@ export async function startStudy() {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-    }).end(file.bytes);
+    });
+    const html = path === '/' || path === '/index.html';
+    response.end(html ? staticDocuments.get(staticDocumentKey(request.url)) ?? file.bytes : file.bytes);
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -481,8 +580,131 @@ async function checkPilot(context, origin) {
     await page.screenshot({path:resolve(directory,'player-390-vi-inspect-'+platform+'.png')});
   }
   await checkReciprocalLinks(page,origin);
+  await checkPlayerControlLayout(page,origin);
   await page.close();
   await checkStaticFallback(context,origin);
+}
+
+async function checkPlayerControlLayout(page,origin) {
+  for (const size of [320,390]) for (const locale of ['en','vi']) {
+    const c = pilotCopy[locale];
+    await page.setViewportSize({width:size,height:844});
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.goto(origin + '/?player&platform=android&lang=' + locale);
+    await page.evaluate(() => window.tutorial.ready);
+    const tag = size + 'px ' + locale;
+    const anchors = page.locator('#pilot-variants > a');
+    assert.equal(await anchors.count(),4);
+    const slots = [];
+    for (const [i,[platform,lang]] of [['android','vi'],['android','en'],['windows','vi'],['windows','en']].entries()) {
+      const anchor = anchors.nth(i);
+      const box = await anchor.boundingBox();
+      assert.ok(box && box.height >= 48 && box.width >= 48,tag+' link target');
+      slots.push(box);
+      assert.equal(await anchor.getAttribute('href'),'/?player&platform=' + platform + '&lang=' + lang);
+      assert.equal(await anchor.getAttribute('hreflang'),lang);
+      assert.equal(await anchor.textContent(),(platform === 'android' ? 'Android' : 'Windows') + ' · ' +
+        (lang === 'vi' ? 'Tiếng Việt' : 'English'));
+      assert.equal(await anchor.getAttribute('aria-current'),platform === 'android' && lang === locale ? 'page' : null);
+    }
+    const near = (a,b,note) => assert.ok(Math.abs(a-b)<=1,tag+' '+note+': '+a+' vs '+b);
+    near(slots[0].y,slots[1].y,'first profile row');
+    near(slots[2].y,slots[3].y,'second profile row');
+    near(slots[0].x,slots[2].x,'first profile column');
+    near(slots[1].x,slots[3].x,'second profile column');
+    near(slots[0].width,slots[1].width,'balanced profile links');
+    assert.ok(slots[2].y >= slots[0].y + slots[0].height,tag+' distinct profile rows');
+
+    const selectors = ['#pilot-controls','#pilot-play','#pilot-next','#pilot-replay','#pilot-seek','#pilot-count','#pilot-viewport'];
+    const geometry = () => page.evaluate(selectors => {
+      if (document.documentElement.scrollWidth > innerWidth) throw new Error('Player overflows phone width');
+      return selectors.map(selector => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return [rect.left+scrollX,rect.top+scrollY,rect.width,rect.height];
+      });
+    },selectors);
+    const rest = await geometry();
+    const stable = async state => {
+      const actual = await geometry();
+      for (const [i,bounds] of actual.entries()) for (const [j,measure] of bounds.entries()) {
+        near(measure,rest[i][j],state+' '+selectors[i]+' dimension '+j);
+      }
+    };
+    const play = page.locator('#pilot-play');
+    const replay = page.locator('#pilot-replay');
+    const seek = page.locator('#pilot-seek');
+    const next = page.locator('#pilot-next');
+    const stage = page.locator('#capture');
+    const liveCue = page.locator('#pilot-live-cue');
+    assert.equal(await stage.getAttribute('data-frame'),'0');
+    assert.ok(await replay.isHidden() && await replay.isDisabled());
+    assert.ok(rest[3][2]>=48 && rest[3][3]>=48,tag+' reserves the Replay slot');
+    assert.ok(await liveCue.isHidden(),tag+' no duplicate cue in the normal panel');
+    await play.press('Enter');
+    await page.waitForFunction(() => window.tutorial.frame>1);
+    assert.equal(await play.textContent(),c.pause);
+    assert.ok(await replay.isVisible() && await replay.isEnabled());
+    await stable('running');
+    await play.press('Enter');
+    assert.equal(await play.textContent(),c.play);
+    await stable('paused');
+
+    // Reach the real final frame using Play, not a no-op terminal click.
+    await page.evaluate(() => window.tutorial.seek(463));
+    await play.press('Enter');
+    await page.waitForFunction(() => window.tutorial.frame===464);
+    assert.ok(await play.isDisabled() && await next.isDisabled() && await replay.isEnabled(),tag+' Replay alone repeats the terminal run');
+    assert.ok(await replay.evaluate(button => document.activeElement === button),tag+' terminal focus transfers to Replay');
+    assert.equal(await page.locator('#pilot-status').textContent(),c.android.join(' '));
+    assert.equal(await page.locator('#pilot-cards li').count(),5);
+    await stable('terminal');
+    await replay.press('Enter');
+    assert.equal(await play.textContent(),c.pause);
+    assert.ok(await play.evaluate(button => document.activeElement === button),tag+' Replay hands focus to Pause');
+    await page.waitForFunction(() => window.tutorial.frame>1);
+    const waitMotion = (matches,replayLabel) => page.waitForFunction(({matches,replayLabel,playLabel}) =>
+      matchMedia('(prefers-reduced-motion: reduce)').matches === matches &&
+      document.getElementById('pilot-replay').textContent === replayLabel &&
+      document.getElementById('pilot-play').disabled === matches &&
+      document.getElementById('pilot-play').textContent === playLabel,
+    {matches,replayLabel,playLabel:c.play});
+    const holds = async state => {
+      const frames = await page.evaluate(async () => {
+        const before = window.tutorial.frame;
+        for (let i=0;i<3;i++) await new Promise(requestAnimationFrame);
+        return [before,window.tutorial.frame];
+      });
+      assert.equal(frames[0],frames[1],tag+' no implicit playback: '+state);
+    };
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await waitMotion(true,c.restart);
+    assert.ok(await seek.evaluate(input => document.activeElement===input),tag+' preference change moves focus away from disabled playback');
+    await holds('switch to reduced mid-play');
+    await stable('reduced');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await waitMotion(false,c.replay);
+    await holds('relax preference while paused; no replay');
+    await stable('normal idle');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await waitMotion(true,c.restart);
+    await holds('reduce while paused');
+    await page.evaluate(() => window.tutorial.seek(414));
+    await replay.press('Enter');
+    assert.equal(await stage.getAttribute('data-frame'),'0');
+    assert.ok(await replay.isHidden() && await replay.isDisabled());
+    assert.ok(await seek.evaluate(input => document.activeElement === input),tag+' reduced Restart restores range focus');
+    await stable('reduced restart');
+    const inspect = page.locator('#pilot-inspect');
+    assert.equal(await inspect.textContent(),c.inspect);
+    await inspect.press('Enter');
+    assert.ok(await liveCue.isVisible());
+    assert.equal(await page.locator('#pilot-inspect-hint').textContent(),c.inspectHint);
+    await page.locator('#pilot-viewport').press('Escape');
+    assert.ok(await inspect.evaluate(button => document.activeElement===button));
+    assert.ok(await liveCue.isHidden());
+    await stable('return to overview');
+  }
+  console.log('PASS 320/390 player controls in EN/VI: balanced links, live playback, stable placement and focus handoffs.');
 }
 
 async function checkReciprocalLinks(page,origin) {
@@ -567,6 +789,99 @@ async function checkStaticFallback(context,origin) {
   await page.close();
 }
 
+export async function checkNoScript(browser,origin) {
+  const context = await browser.newContext({
+    javaScriptEnabled:false, serviceWorkers:'block', reducedMotion:'reduce',
+    viewport:{width:390,height:844},
+  });
+  const unexpected = [];
+  await context.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin || !allowedPath(url.pathname + url.search) || request.resourceType() === 'script') {
+      unexpected.push(request.url());
+      return route.abort();
+    }
+    return route.continue();
+  });
+  const page = await context.newPage();
+  const staticView = page.locator('#tutorial-static');
+  const frame = value => String(value).padStart(3,'0');
+  const native = async locale => {
+    assert.ok(await staticView.isVisible());
+    assert.equal(await page.locator('html').getAttribute('lang'),locale);
+    assert.equal(await staticView.getAttribute('lang'),locale);
+    for (const id of ['study','pilot','capture']) assert.ok(await page.locator('#' + id).isHidden());
+    assert.equal(await page.locator('button:visible, input:visible, [role=button]:visible').count(),0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  };
+  const storyboard = async (platform,locale) => {
+    const c = pilotCopy[locale];
+    const items = staticView.locator('.static-scenes > li:visible');
+    const expected = validatePilot(pilotShots(platform,locale));
+    assert.equal(await items.count(),5);
+    for (const [index,shot] of expected.entries()) {
+      const [title,description] = c[shot.cueKey];
+      const item = items.nth(index);
+      assert.equal(await item.locator('h3').textContent(),title);
+      assert.equal(await item.locator('p').textContent(),description);
+      assert.equal(await item.locator('small').textContent(),
+        c.source + ': ' + shot.sourceWidget + ' · f' + frame(shot.startFrame) + '–' + frame(shot.endFrame-1));
+    }
+  };
+  try {
+    for (const platform of ['android','windows']) {
+      for (const locale of ['en','vi']) {
+        const url = '/?player&platform=' + platform + '&lang=' + locale;
+        const document = await page.goto(origin + url);
+        assert.equal(document.status(),200);
+        await native(locale);
+        assert.equal(await staticView.getAttribute('data-view'),'player');
+        assert.equal(await staticView.locator('.static-top h1').textContent(),pilotCopy[locale].name);
+        await storyboard(platform,locale);
+        const selected = staticView.locator('.static-variants a[aria-current=page]');
+        assert.equal(await selected.getAttribute('href'),url);
+        assert.equal(await staticView.locator('.static-variants a').count(),4);
+      }
+    }
+    // Native link from Windows keeps its return platform, while the tracer stays Android.
+    const library = '/?lang=vi&from=windows';
+    await staticView.getByRole('link',{name:pilotCopy.vi.tracer,exact:true}).press('Enter');
+    await page.waitForURL(origin + library);
+    await native('vi');
+    assert.equal(await staticView.getAttribute('data-view'),'tracer');
+    assert.match(await staticView.locator('.static-badge').textContent(),/^Android/);
+    await storyboard('android','vi');
+    await staticView.getByRole('link',{name:pilotCopy.vi.companion,exact:true}).press('Enter');
+    await page.waitForURL(origin + library + '#character');
+    assert.ok(await staticView.locator('#static-storyboard').isHidden());
+    const companion = staticView.locator('#character');
+    assert.ok(await companion.isVisible());
+    assert.match(await companion.innerText(),/Companion/);
+    assert.doesNotMatch(await companion.innerText(),/Apply|ENABLE WALLPAPER/iu);
+    await companion.getByRole('link',{name:'English',exact:true}).press('Enter');
+    await page.waitForURL(origin + '/?lang=en&from=windows#character');
+    await native('en');
+    assert.ok(await companion.isVisible());
+    assert.match(await companion.innerText(),/without passing a character ID/);
+    await staticView.getByRole('link',{name:copy.en.returnToStoryboard,exact:true}).press('Enter');
+    await page.waitForURL(origin + '/?player&platform=windows&lang=en');
+    await native('en');
+    await storyboard('windows','en');
+    await staticView.locator('.static-variants a[href="/?player&platform=android&lang=vi"]').press('Enter');
+    await page.waitForURL(origin + '/?player&platform=android&lang=vi');
+    await native('vi');
+    await storyboard('android','vi');
+    await page.goto(origin + '/#character');
+    await native('en');
+    assert.ok(await staticView.locator('#character').isVisible());
+    assert.deepEqual(unexpected,[]);
+    console.log('PASS native JS-off storyboard, Android tracer and isolated Companion, with local profile links.');
+  } finally {
+    await context.close();
+  }
+}
+
 export async function verifyLibrary({all = false} = {}) {
   checkShots();
   const server = await startStudy();
@@ -604,12 +919,14 @@ export async function verifyLibrary({all = false} = {}) {
         '/?player&platform=ios','/gsap.js?unauthorized','/?player&lang=ru','/?player&render=1&extra=1',
         '/?lang=ru&from=android','/?lang=vi&from=ios','/?lang=vi&from=windows&profile=demo',
         '/?lang=vi&lang=en&from=android','/?lang=en&from=https://example.invalid','/?player&platform=android&lang=vi&profile=demo',
+        '/?player&platform=windows&lang=%76i','/?player&platform=android&lang=vi%22%3E','/?lang=en&from=windows&render=1',
       ]) {
         const res = await fetch(server.origin+path);
         assert.equal(res.status,404);
         await res.text();
       }
       await checkPilot(context,server.origin);
+      await checkNoScript(browser,server.origin);
     }
     assert.deepEqual(errors, []);
     console.log(all

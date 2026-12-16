@@ -288,16 +288,21 @@ for (const js of [true, false]) {
         await expect(page.locator('main .lead')).toHaveText(t['phase.demoBody']);
         await expect(page.getByRole('link', { name: t['phase.example'], exact: true })).toHaveAttribute('href', link.response);
         const waiting = [
-          [prefix + 'coming-soon/' + (js ? '?platform=windows' : ''), t['phase.waitBody']],
-          [link.terms, t['phase.termsWait']], [link.privacy, t['phase.privacyWait']],
-          [link.creators, t['phase.creatorsWait']],
+          [prefix + 'coming-soon/' + (js ? '?platform=windows' : ''), t['phase.waitBody'], null],
+          [link.terms, t['phase.termsWait'], t['phase.termsOfUseTitle']],
+          [link.privacy, t['phase.privacyWait'], t['phase.privacy']],
+          [link.creators, t['phase.creatorsWait'], t['phase.creatorGuideTitle']],
         ] as const;
-        for (const [path, reason] of waiting) {
-          await open(page, path, lang, t['phase.waiting'], js);
+        for (const [path, reason, topicTitle] of waiting) {
+          const heading = js && topicTitle ? topicTitle : t['phase.waiting'];
+          await open(page, path, lang, heading, js);
+          const title = (js && topicTitle ? heading + ' \u00b7 ' + t['phase.waitingUnavailable'] : heading) + ' | VixieAI';
+          await expect(page).toHaveTitle(title);
           await shell(page, lang, js);
           const main = page.getByRole('main');
           await expect(main.locator('[data-topic-copy]:visible')).toHaveText(js ? reason : t['phase.waitBody']);
           if (!js) {
+            await expect(main.locator('noscript .waiting-topics > li')).toHaveCount(3);
             for (const [, pending] of waiting.slice(1)) {
               await expect(main.locator('noscript').getByText(pending, { exact: true })).toBeVisible();
             }
