@@ -40,7 +40,10 @@
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-instant: 80ms;
   --dur-fast: 160ms;
+  --dur-hover: 130ms;
   --dur-mid: 180ms;
+  --dur-reveal: 700ms;
+  --dur-cine: 900ms;
   --dock: 0px;
   color-scheme: light;
 }
@@ -83,6 +86,7 @@
     --text-label: 0.75rem;
   }
 }
+:root[data-motion=reduce], :root[data-instant-paint] { --dur-instant: 0ms; --dur-hover: 0ms; --dur-fast: 0ms; --dur-mid: 0ms; --dur-reveal: 0ms; --dur-cine: 0ms }
 @media (prefers-reduced-motion: reduce) {
-  :root { --dur-instant: 0ms; --dur-fast: 0ms; --dur-mid: 0ms }
+  :root { --dur-instant: 0ms; --dur-hover: 0ms; --dur-fast: 0ms; --dur-mid: 0ms; --dur-reveal: 0ms; --dur-cine: 0ms }
 }

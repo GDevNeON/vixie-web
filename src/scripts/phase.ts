@@ -1,5 +1,5 @@
 import {releases} from './releases'
-import {ease,installReferenceReveals} from './reveals'
+import {ease,installReferenceReveals,motion as reduced} from './reveals'
 import {playback} from './playback'
 import {devices, type Platform} from '../components/phase/content'
 
@@ -21,7 +21,6 @@ if(document.body.hasAttribute('data-root-error') && /^\/vi(\/|$)/.test(location.
     }
   }catch{/* Keep the server's recovery links when offline. */}
 }
-const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const phone=matchMedia('(max-width:760px)')
 const theme=matchMedia('(prefers-color-scheme:dark)')
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
@@ -41,7 +40,11 @@ let sheetMotion:Animation|undefined
 function showMenu(trigger:HTMLButtonElement,animate=true){
   opener=trigger
   sheet.showModal()
-  if(animate&&!reduced.matches&&sheet.animate)sheetMotion=sheet.animate([{transform:'translateY(16px)'},{transform:'none'}],{duration:180,easing:ease})
+  sheetMotion?.cancel()
+  if (animate && !document.hidden && !reduced.matches && sheet.animate) {
+    sheetMotion=sheet.animate([{transform:'translateY(12px)'},{transform:'none'}],{duration:180,easing:ease})
+    sheetMotion.id='vixie:sheet'
+  }
 }
 openers.forEach(b=>b.onclick=()=>showMenu(b))
 sheet.onclick=e=>{
@@ -52,7 +55,15 @@ sheet.onclose=()=>{
   if(!opener?.getClientRects().length)opener=openers.find(b=>b.getClientRects().length)??opener
   opener?.focus({preventScroll:true})
 }
-const appearance=()=>root.classList.toggle('dark',root.dataset.theme==='dark'||(root.dataset.theme==='system'&&theme.matches))
+function appearance(){
+  const dark = root.dataset.theme === 'dark' || (root.dataset.theme === 'system' && theme.matches)
+  if (dark === root.classList.contains('dark')) return
+  // Set ink and paper in the same style change, not two low-contrast tweens.
+  root.setAttribute('data-instant-paint','')
+  root.classList.toggle('dark', dark)
+  void getComputedStyle(document.body).color
+  root.removeAttribute('data-instant-paint')
+}
 theme.onchange=appearance
 for(const input of all<HTMLInputElement>('[name=theme]')){
   input.checked=input.value===root.dataset.theme
@@ -79,14 +90,92 @@ function setLinks(os:Platform){
 }
 const slides=all<HTMLImageElement>('img[data-android]')
 const groups=all<HTMLInputElement>('.platforms input')
-const swaps=new Map<HTMLImageElement,{animation:Animation,old:HTMLImageElement}>()
-let generation=0
-function endSwap(img:HTMLImageElement){
-  const swap=swaps.get(img)
-  if(!swap)return
-  swap.animation.cancel()
-  swap.old.remove()
+type Cut = { old: HTMLImageElement; seam: HTMLElement; effects: Animation[] }
+const swaps = new Map<HTMLImageElement, Cut>()
+let generation = 0
+let visualTurn = 0
+function endSwap(img: HTMLImageElement) {
+  const swap = swaps.get(img)
+  if (!swap) return
   swaps.delete(img)
+  for (const effect of swap.effects) {
+    effect.oncancel = effect.onfinish = null
+    effect.cancel()
+  }
+  swap.old.remove()
+  swap.seam.remove()
+}
+
+// Capture only the previously decoded plane. The live image and its native
+// device cues always change as one unit, never a monitor stretching into a phone.
+function capturePlane(img: HTMLImageElement) {
+  const rect = img.getBoundingClientRect()
+  if (!img.naturalWidth || !rect.width || !rect.height ||
+      rect.bottom <= 0 || rect.top >= innerHeight || rect.left >= innerWidth || rect.right <= 0) return
+  const old = new Image()
+  old.alt = ''
+  old.className = 'outgoing'
+  old.dataset.motionOwner = 'A11'
+  old.setAttribute('aria-hidden', 'true')
+  old.style.width = rect.width + 'px'
+  old.style.height = rect.height + 'px'
+  old.style.objectPosition = getComputedStyle(img).objectPosition
+  old.src = img.currentSrc
+  return old
+}
+
+// The exported focal point describes the uncropped original. Project it
+// through cover + object-position before placing the seam on the new art.
+function matchCut(img: HTMLImageElement, old: HTMLImageElement, os: Platform, width: number, height: number) {
+  const art = img.parentElement!
+  const box = img.getBoundingClientRect()
+  if (!box.width || !box.height || !width || !height) return
+  const [fx, fy] = (img.getAttribute('data-focus-' + os) ?? '').split(',').map(Number)
+  const [px, py] = getComputedStyle(img).objectPosition.split(' ').map(value => parseFloat(value) / 100)
+  if (![fx, fy, px, py].every(Number.isFinite)) return
+  const scale = Math.max(box.width / width, box.height / height)
+  const x = (box.width - width * scale) * px + fx * width * scale / 100
+  const y = (box.height - height * scale) * py + fy * height * scale / 100
+  if (x < 8 || x > box.width - 8 || y < 8 || y > box.height - 8) return
+
+  // A small clipped sliver retires at the original dimensions. Never let
+  // a full stale portrait or launcher linger behind the new simulation label.
+  const left = (box.width - parseFloat(old.style.width)) / 2
+  const top = (box.height - parseFloat(old.style.height)) / 2
+  old.style.left = left + 'px'
+  old.style.top = top + 'px'
+  const strip = [
+    y - top - 8, parseFloat(old.style.width) - (x - left + 4),
+    parseFloat(old.style.height) - (y - top + 8), x - left - 4,
+  ]
+  old.style.clipPath = 'inset(' + strip.map(edge => edge + 'px').join(' ') + ')'
+  const seam = document.createElement('span')
+  seam.className = 'match-seam'
+  seam.dataset.motionOwner = 'A11'
+  seam.setAttribute('aria-hidden', 'true')
+  seam.style.left = x + 'px'
+  seam.style.top = y + 'px'
+  art.append(old, seam)
+  const cut: Cut = { old, seam, effects: [] }
+  swaps.set(img, cut)
+  const retire = () => {
+    if (swaps.get(img) === cut) endSwap(img)
+  }
+  try {
+    const timing = { duration: 180, easing: ease }
+    const fade = old.animate([{ opacity: .45 }, { opacity: 0 }], timing)
+    fade.id = 'vixie:match-cut'
+    cut.effects.push(fade)
+    const travel = x > box.width / 2 ? 8 : -8
+    const sweep = seam.animate([{ transform: 'none', opacity: 1 },
+      { transform: 'translateX(' + travel + 'px)', opacity: 0 }], timing)
+    sweep.id = 'vixie:match-seam'
+    cut.effects.push(sweep)
+    sweep.onfinish = sweep.oncancel = fade.oncancel = retire
+  } catch {
+    // The committed still is sufficient on partial animation implementations.
+    retire()
+  }
 }
 // A selected OS and the still on screen are distinct until decoding succeeds.
 // Keep the old crop, launcher, caption and alt together in the meantime.
@@ -125,6 +214,7 @@ async function swapPicture(img:HTMLImageElement,os:Platform,version:number){
   const art=img.parentElement!
   const scene=art.parentElement!
   const alt=img.getAttribute('data-alt-'+os)??''
+  const turn = visualTurn
   const candidate=img.getAttribute('src')===src ? img : new Image()
   decoding.set(img,candidate)
   try {
@@ -139,30 +229,16 @@ async function swapPicture(img:HTMLImageElement,os:Platform,version:number){
   }
   if(version!==generation)return
   reveals?.settle(img)
-  const rect=art.getBoundingClientRect()
-  if(candidate!==img && !reduced.matches && typeof img.animate==='function' && img.naturalWidth && rect.bottom>0 && rect.top<innerHeight && !art.classList.contains('failed')){
-    // Keep the outgoing crop at its own aspect ratio, even across portrait / landscape.
-    const old=new Image()
-    old.src=img.currentSrc
-    old.alt=''
-    old.className='outgoing'
-    old.style.width=rect.width+'px'
-    old.style.height=rect.height+'px'
-    if(!scene.closest('.comparison')){
-      old.style.top=art.offsetTop+'px'
-      old.style.left=art.offsetLeft+'px'
-    }
-    art.after(old)
-    const animation=old.animate([{opacity:1},{opacity:0}],{duration:180,easing:ease})
-    animation.onfinish=()=>{if(swaps.get(img)?.animation===animation)endSwap(img)}
-    swaps.set(img,{animation,old})
-  }
-  img.alt=alt
-  if(candidate!==img)img.src=src
+  const old = candidate !== img && turn === visualTurn && !document.hidden &&
+    !reduced.matches && typeof img.animate === 'function' && scene.dataset.ready
+    ? capturePlane(img) : undefined
+  img.alt = alt
+  if (candidate !== img) img.src = src
   art.classList.remove('failed')
-  scene.querySelector<HTMLElement>('.image-fallback')!.hidden=true
-  scene.dataset.ready=os
+  scene.querySelector<HTMLElement>('.image-fallback')!.hidden = true
+  scene.dataset.ready = os
   markSettled(scene,os)
+  if (old) matchCut(img, old, os, candidate.naturalWidth, candidate.naturalHeight)
 }
 function requestPictures(os:Platform){
   cancelPictures()
@@ -234,16 +310,24 @@ function select(os:Platform,manual=false){
   setLinks(os)
   document.dispatchEvent(new CustomEvent('platformchange',{detail:os}))
 }
+const earlyChoice = root.dataset.earlyChoice === current()
+root.dispatchEvent(new Event('vixie:ready'))
+delete root.dataset.earlyChoice
 groups.forEach(input=>input.onchange=()=>select(input.value as Platform,true))
 select(current())
 void releases()
 let dockMotion:Animation|undefined
 function cancelFeedback(){
+  visualTurn++
   for(const img of swaps.keys())endSwap(img)
   sheetMotion?.cancel()
   dockMotion?.cancel()
 }
-reduced.addEventListener('change',()=>{if(reduced.matches)cancelFeedback()})
+reduced.addEventListener('change', cancelFeedback)
+for(const type of ['pointerdown','keydown','focusin']) document.addEventListener(type,cancelFeedback,{capture:true})
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) cancelFeedback() })
+addEventListener('hashchange',cancelFeedback)
+addEventListener('resize',cancelFeedback)
 const error=document.querySelector<HTMLElement>('[data-android-error]')
 if(error&&/\/docs\/.*android/i.test(location.pathname+location.search)){
   error.textContent=error.dataset.androidError!
@@ -261,11 +345,13 @@ function dock(){
   dockMotion?.cancel()
   if(!d && bar.contains(document.activeElement) && !document.activeElement?.getClientRects().length)
     bar.querySelector<HTMLElement>('[data-download]')?.focus({preventScroll:true})
-  if(reveals && !reduced.matches && bar.animate){
-    dockMotion=bar.animate([{transform:'translateY(16px)',opacity:.82},{transform:'none',opacity:1}],{duration:180,easing:ease})
+  if(reveals && !document.hidden && !reduced.matches && bar.animate && !bar.contains(document.activeElement)){
+    dockMotion=bar.animate([{transform:'translateY(6px)'},{transform:'none'}],{duration:180,easing:ease})
+    dockMotion.id='vixie:dock'
   }
 }
 let pending=false
+reduced.addEventListener('jump', cancelFeedback)
 addEventListener('scroll',()=>{
   if(pending)return
   pending=true
@@ -324,7 +410,7 @@ if(resume){
     language?.focus({preventScroll:true})
     reveals=installReferenceReveals(true)
   },{once:true})
-}else reveals=installReferenceReveals()
+}else reveals=installReferenceReveals(earlyChoice)
 addEventListener('pagehide',()=>{
   history.replaceState({...history.state,readY:scrollY},'')
   cancelPictures()
@@ -332,7 +418,14 @@ addEventListener('pagehide',()=>{
   reveals?.stop()
 })
 addEventListener('pageshow',e=>{
-  if(e.persisted){dock();select(current())}
+  if(e.persisted){
+    reveals?.stop()
+    reveals=undefined
+    cancelFeedback()
+    dock()
+    select(current())
+    reveals=installReferenceReveals(true)
+  }
 })
 }
 void init()

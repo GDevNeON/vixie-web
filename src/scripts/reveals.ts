@@ -1,120 +1,232 @@
 export const ease = 'cubic-bezier(0.16, 1, 0.3, 1)'
-const rise = 'translateY(12px)'
-const slide = 'translateX(16px)'
-const entrance = {
-  title: [rise, 520, 0],
-  actions: [rise, 480, 80],
-  art: [slide, 640, 160],
-} as const
 
-export function installReferenceReveals(resuming = false, root = document) {
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const animations = new Map<HTMLElement, Animation>()
-  const elements = [...root.querySelectorAll<HTMLElement>('[data-reveal]')]
-  let active = true
-  const finish = (element: HTMLElement) => {
-    observer?.unobserve(element)
-    element.dataset.revealPlayed = 'true'
-    animations.get(element)?.cancel()
-    animations.delete(element)
+type MotionChoice = 'system' | 'reduce'
+const preferenceKey = 'vixie.reduce'
+
+function readChoice(): MotionChoice {
+  try {
+    return localStorage.getItem(preferenceKey) === 'true' ? 'reduce' : 'system'
+  } catch {
+    return 'system'
   }
+}
 
-  function prepare(element: HTMLElement, transform: string, duration: number, delay = 0, opacity?: number) {
-    const frames = opacity === undefined
-      ? [{ transform }, { transform: 'none' }]
-      : [{ transform, opacity }, { transform: 'none', opacity: 1 }]
-    const animation = element.animate(frames, { duration, delay, easing: ease, fill: 'backwards' })
-    animations.set(element, animation)
-    animation.onfinish = () => finish(element)
-    return animation
-  }
+// One signal for the lifetime of the page, including its time in BFCache.
+// A page preference can make motion stricter, never override the OS.
+class MotionPreference extends EventTarget {
+  private readonly system = matchMedia('(prefers-reduced-motion: reduce)')
+  private selected = readChoice()
+  private reduced = this.matches
+  private volatile = false
 
-  const observer = typeof IntersectionObserver === 'function'
-    ? new IntersectionObserver(entries => {
-        if (!active || reduced.matches) return
-        const batch = new Map<string, number>()
-        for (const entry of entries) {
-          const element = entry.target as HTMLElement
-          if (element.dataset.revealPlayed) continue
-          if (entry.boundingClientRect.bottom <= 0) { finish(element); continue }
-          if (!entry.isIntersecting) continue
-          observer?.unobserve(element)
-          element.dataset.revealPlayed = 'true'
-          const animation = animations.get(element)
-          if (!animation || document.hidden) { finish(element); continue }
-          const section = element.closest('section')?.id
-          const media = element.dataset.reveal === 'media'
-          const group = media ? 'row-' + Math.round(entry.boundingClientRect.top) : section || ''
-          const wide = innerWidth > (section === 'wallpaper_setup' ? 1023 : 760)
-          const delay = wide ? batch.get(group) || 0 : 0
-          batch.set(group, Math.min(delay + 80, 240))
-          animation.effect?.updateTiming({delay})
-          animation.play()
-        }
-      }, {threshold: 0, rootMargin: '0px 0px 96px 0px'})
-    : undefined
-
-  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
-  const restore = resuming || navigation?.type === 'back_forward' || navigation?.type === 'reload' || !!location.hash
-  if (!scrollY && !restore && !reduced.matches && !document.hidden) {
-    root.querySelectorAll<HTMLElement>('.hero [data-entrance]').forEach(el => {
-      if (el.dataset.revealPlayed || !el.animate) return
-      const [transform, duration, delay] = entrance[el.dataset.entrance as keyof typeof entrance]
-      prepare(el, transform, duration, delay)
+  constructor() {
+    super()
+    this.sync()
+    this.system.addEventListener('change', () => this.sync())
+    window.addEventListener('storage', event => {
+      if (event.key === preferenceKey || event.key === null) this.sync(readChoice())
+    })
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) this.sync(this.volatile ? this.selected : readChoice())
     })
   }
 
-  // A jump can skip an observed rectangle entirely, without an intersection event.
-  const settlePassed = () => {
-    for (const el of elements) {
-      if (!animations.has(el) && (!reduced.matches || el.dataset.revealPlayed)) continue
-      const rect = el.getBoundingClientRect()
-      if (rect.bottom <= 0 || (reduced.matches && rect.top < innerHeight)) finish(el)
+  get matches() { return this.system.matches || this.selected === 'reduce' }
+  get choice() { return this.selected }
+
+  setChoice(value: MotionChoice) {
+    if (value !== 'system' && value !== 'reduce') return
+    try {
+      localStorage.setItem(preferenceKey, String(value === 'reduce'))
+      this.volatile = false
+    } catch {
+      this.volatile = true
+    }
+    this.sync(value)
+  }
+
+  private sync(value = this.selected) {
+    const changed = value !== this.selected
+    this.selected = value
+    document.documentElement.dataset.motion = this.matches ? 'reduce' : 'normal'
+    if (!changed && this.reduced === this.matches) return
+    this.reduced = this.matches
+    this.dispatchEvent(new Event('change'))
+  }
+}
+
+export const motion = new MotionPreference()
+
+const edgeSelector = '#companion_response, #device_comparison, #wallpaper_setup, #cost_and_download'
+
+// Name actual surfaces, not all descendants of a section. Scene also seeds
+// its opening owners in the HTML before first paint and before image decode.
+const registry = {
+  A01: `html, main#main, #wallpaper_intro.hero, .hero-copy, .hero-art, ${edgeSelector}`,
+  A04: '.action-bar .dock-language, .action-bar .dock-menu, .dock-menu .glyph',
+  A05: '.action-slot, .action-bar, .action-bar > a[data-download], .action-bar .primary .glyph, .action-bar .comparison-link, .comparison-link .glyph',
+  A08: `.hero h1, .hero h1 > span[data-for], .hero .lead, :is(${edgeSelector}) :is(h2, h3, p):not(.label)`,
+  A09: `fieldset.platforms, fieldset.platforms > label, fieldset.platforms input,
+    .platforms .choice-copy, .platforms .choice-name, .choice-name .glyph,
+    .platforms .hint, .platforms .check, .check .glyph, .check .label`,
+  A10: '#availability, #availability > span[data-for], #cost-status, #cost-status h3, #cost-status span[data-for], #cost-status .label',
+  'A11 A12': '.opening, .opening .art, .opening img.wallpaper',
+  A11: `.opening figcaption, .opening figcaption > span[data-for], .opening .cmyk,
+    .opening .cmyk > i, .opening .image-fallback, .opening .fallback-actions, .opening .fallback-actions a`,
+  A12: `.scene .launcher, .scene .launcher > span, .scene .launcher > span > img,
+    .scene .pointer, .scene .pointer .glyph, .scene .chat-shape, .scene .chat-shape .glyph`,
+  A15: '.scene .image-fallback p, .scene .image-fallback [data-description]',
+} as const
+
+const installed = new WeakMap<Document, () => void>()
+
+export function installReferenceReveals(resuming = false, root = document) {
+  installed.get(root)?.()
+  for (const [owner, selector] of Object.entries(registry)) {
+    root.querySelectorAll<HTMLElement>(selector).forEach(el => { el.dataset.motionOwner = owner })
+  }
+
+  const abort = new AbortController()
+  const { signal } = abort
+  const running = new Map<Animation, HTMLElement>()
+  const edges = [...root.querySelectorAll<HTMLElement>(edgeSelector)]
+  const hero = root.querySelector<HTMLElement>('#wallpaper_intro.hero')
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  const restore = resuming || navigation?.type === 'back_forward' || navigation?.type === 'reload' || !!location.hash
+  const still = () => signal.aborted || motion.matches || root.hidden
+
+  function play(el: HTMLElement, id: string, transform: string, delay: number, duration: number, pseudoElement?: string) {
+    if (still() || !el.animate) return
+    let animation: Animation
+    try {
+      animation = el.animate([{ transform }, { transform: 'none' }], {
+        delay, duration, easing: ease, fill: 'backwards', pseudoElement,
+      })
+    } catch {
+      return // Native resting styles are complete even without pseudo-element WAAPI.
+    }
+    if (pseudoElement && (animation.effect as KeyframeEffect | null)?.pseudoElement !== pseudoElement) {
+      animation.cancel() // Older engines may silently target the heading or artwork.
+      return
+    }
+    animation.id = 'vixie:' + id
+    running.set(animation, el)
+    animation.onfinish = animation.oncancel = () => { running.delete(animation) }
+  }
+
+  function settle(el?: HTMLElement) {
+    // Decoding an image settles that image only, not its parent's paper edges.
+    for (const [animation, target] of running) {
+      if (el && !el.contains(target)) continue
+      running.delete(animation)
+      animation.cancel()
     }
   }
-  const configure = () => {
-    observer?.disconnect()
-    if (reduced.matches) {
-      for (const el of animations.keys()) {
-        if (el.dataset.entrance || el.dataset.revealPlayed) finish(el)
-        else {
-          animations.get(el)?.cancel()
-          animations.delete(el)
+
+  function mark(section: HTMLElement) {
+    section.dataset.revealPlayed = 'true'
+    section.querySelectorAll<HTMLElement>('[data-reveal], [data-entrance]').forEach(el => {
+      el.dataset.revealPlayed = 'true'
+    })
+  }
+
+  if (hero && !hero.dataset.revealPlayed) {
+    mark(hero)
+    if (!restore && !scrollY && !still() && (!root.activeElement || root.activeElement === root.body)) {
+      const title = hero.querySelector<HTMLElement>('h1')
+      const art = hero.querySelector<HTMLElement>('.opening .art:not(.failed)')
+      if (title) play(title, 'baseline', 'scaleX(0)', 0, 180, '::after')
+      if (art) {
+        play(art, 'corner-top', 'translateX(-8px)', 80, 300, '::before')
+        play(art, 'corner-bottom', 'translateX(8px)', 200, 300, '::after')
+        art.querySelectorAll<HTMLElement>('.cmyk > i').forEach((strip, index) => {
+          play(strip, 'cmyk-' + index, 'translateY(4px)', 380 + index * 40, 160)
+        })
+      }
+    }
+  }
+
+  // A section is consumed on entry, even if entry was instantaneous. Neither
+  // reverse scrolling nor switching back to normal motion can replay it.
+  const observer = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(entries => {
+        if (signal.aborted) return
+        for (const entry of entries) {
+          const section = entry.target as HTMLElement
+          if (section.dataset.revealPlayed || !entry.isIntersecting) continue
+          consume(section)
+          if (entry.boundingClientRect.top < 0 || section.contains(root.activeElement)) continue
+          play(section, 'edge-' + section.id, 'scaleX(0)', 0, 180, '::before')
         }
-      }
-    }
-    for (const el of elements) {
-      if (el.dataset.revealPlayed) continue
-      const top = el.getBoundingClientRect().top
-      if (!observer || !el.animate || document.hidden || top < innerHeight ||
-          (restore && top + scrollY < (history.state?.readY ?? scrollY) + innerHeight + 96)) {
-        finish(el)
-        continue
-      }
-      if (reduced.matches) continue
-      const media = el.dataset.reveal === 'media'
-      const horizontal = el.dataset.reveal === 'slide'
-      const transform = media ? 'scale(1.025)' : horizontal ? (el.closest('.instructions') ? 'translateX(-12px)' : slide) : rise
-      const duration = media || horizontal ? 600 : el.closest('.cost-row') ? 480 : 520
-      prepare(el, transform, duration, 0, media ? .82 : horizontal ? undefined : .85).pause()
-      observer.observe(el)
+      })
+    : undefined
+
+  function consume(section: HTMLElement) {
+    observer?.unobserve(section)
+    mark(section)
+  }
+
+  function consumeThrough(y: number) {
+    for (const section of edges) {
+      if (!section.dataset.revealPlayed && section.getBoundingClientRect().top + scrollY <= y) consume(section)
     }
   }
-  configure()
-  reduced.addEventListener('change', configure)
-  addEventListener('scroll', settlePassed, { passive: true })
-  addEventListener('resize', settlePassed)
-  return {
-    settle(el: HTMLElement) {
-      if (animations.has(el) && (el.dataset.entrance || el.dataset.revealPlayed)) finish(el)
-    },
-    stop() {
-      active = false
-      observer?.disconnect()
-      for (const el of animations.keys()) finish(el)
-      reduced.removeEventListener('change', configure)
-      removeEventListener('scroll', settlePassed)
-      removeEventListener('resize', settlePassed)
-    },
+
+  const readY = restore ? Math.max(scrollY, history.state?.readY ?? 0) : scrollY
+  consumeThrough(readY + innerHeight)
+  for (const section of edges) {
+    if (section.dataset.revealPlayed) continue
+    if (observer) observer.observe(section)
+    else consume(section)
   }
+
+  function interrupt() {
+    settle()
+    consumeThrough(scrollY + innerHeight)
+  }
+
+  let previous = scrollY
+  let start = performance.now()
+  let travel = 0
+  let jumped = false
+  function scroll() {
+    const now = performance.now()
+    if (now - start > 180) {
+      start = now
+      travel = 0
+      jumped = false
+    }
+    travel += Math.abs(scrollY - previous)
+    previous = scrollY
+    if (!jumped && travel > Math.min(320, innerHeight * .45)) {
+      jumped = true
+      motion.dispatchEvent(new Event('jump'))
+    }
+    if (jumped || still()) interrupt()
+    else {
+      if (hero && running.size) settle(hero)
+      consumeThrough(scrollY)
+    }
+  }
+
+  for (const event of ['focusin', 'pointerdown', 'keydown', 'input', 'change', 'platformchange', 'visibilitychange']) {
+    root.addEventListener(event, interrupt, { capture: true, signal })
+  }
+  for (const event of ['hashchange', 'popstate', 'resize']) {
+    window.addEventListener(event, interrupt, { signal })
+  }
+  motion.addEventListener('change', interrupt, { signal })
+  window.addEventListener('scroll', scroll, { passive: true, signal })
+  window.addEventListener('pagehide', stop, { signal })
+
+  function stop() {
+    if (signal.aborted) return
+    abort.abort()
+    observer?.disconnect()
+    settle()
+    installed.delete(root)
+  }
+
+  installed.set(root, stop)
+  return { settle, stop }
 }

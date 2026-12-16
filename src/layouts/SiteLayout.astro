@@ -70,6 +70,8 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
         root.classList.add('js')
         root.dataset.os = [query.get('platform'),get('platform')].find(v=>v==='android'||v==='windows') ||
           (matchMedia('(max-width:760px)').matches?'android':'windows')
+        root.dataset.motion = get('reduce') === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'reduce' : 'normal'
         const savedTheme = get('theme')
         const theme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system'
         root.dataset.theme = theme
@@ -89,6 +91,39 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
     </nav></noscript>
     <main class="wrap" id="main" tabindex="-1"><slot /></main>
     <Footer lang={lang}/>
+    {(page === 'home' || page === 'download') && <script is:inline>
+      // Keep a fast visitor's choice and Download link in sync while the
+      // deferred module is in flight. It takes over before the next event.
+      {
+        const root = document.documentElement
+        const radios = document.querySelectorAll('.platforms input[type=radio]')
+        const apply = (os, manual) => {
+          if (os !== 'android' && os !== 'windows') return
+          root.dataset.os = os
+          for (const radio of radios) radio.checked = radio.value === os
+          const label = document.querySelector('.platforms input:checked')?.closest('label')
+            ?.querySelector('.choice-name')?.textContent?.trim()
+          for (const link of document.querySelectorAll('a[data-download]')) {
+            const url = new URL(link.href)
+            url.searchParams.set('platform', os)
+            link.setAttribute('href', url.pathname + url.search + url.hash)
+            if (label) link.setAttribute('aria-label', link.textContent.trim() + ' · ' + label)
+          }
+          if (!manual) return
+          root.dataset.earlyChoice = os
+          const url = new URL(location.href)
+          url.searchParams.set('platform', os)
+          history.replaceState(history.state, '', url)
+          try { localStorage.setItem('vixie.platform', os) } catch { /* The link carries it. */ }
+        }
+        const choose = event => apply(event.currentTarget.value, true)
+        for (const radio of radios) radio.addEventListener('change', choose)
+        root.addEventListener('vixie:ready', () => {
+          for (const radio of radios) radio.removeEventListener('change', choose)
+        }, { once: true })
+        apply(root.dataset.os, false)
+      }
+    </script>}
     <script>import '../scripts/phase'</script>
   </body>
 </html>

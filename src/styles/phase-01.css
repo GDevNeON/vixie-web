@@ -16,7 +16,7 @@ h3,.choice-name { font-size:var(--text-h3); font-weight:600; line-height:1.4; }
   min-width:var(--space-7); min-height:var(--space-7); cursor:pointer;
   display:inline-flex; align-items:center; justify-content:center; gap:var(--space-2);
   border-radius:var(--radius-2); touch-action:manipulation;
-  transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), text-decoration-color var(--dur-fast);
+  transition:background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), text-decoration-color var(--dur-hover) var(--ease);
 }
 :where(a,button) {color:inherit; font:inherit; text-underline-offset:var(--space-1);}
 :where(a):not(.logo,.primary){text-decoration: underline 1px transparent;}
@@ -29,19 +29,19 @@ a.secondary,button.secondary {text-decoration:underline; text-decoration-thickne
 .glyph { display:inline-block;flex:none;width:20px;height:20px;aspect-ratio:1;background:currentColor;mask:var(--icon) center / contain no-repeat; }
 @media (hover:hover) and (pointer:fine) {
   a:not(.primary,.logo):hover { text-decoration-color:currentColor; }
-  .primary:hover { background:var(--color-accent);color:var(--color-on-accent); }
+  .primary:hover { background:var(--color-text-muted);color:var(--color-canvas);text-decoration:underline; }
   .secondary:hover { text-decoration-thickness:2px; color:var(--color-accent-text); }
   @media (prefers-reduced-motion:no-preference) {
-    .secondary:hover .glyph, .sheet-body nav a:hover .glyph { transform:translateX(2px); }
-    .support .secondary:hover .glyph,.sheet-body nav a:hover .glyph {transform:translate(1px,-1px);}
-    .comparison-link:hover .glyph,#device_comparison .secondary:hover .glyph {transform:translateY(2px);}
+    :root:not([data-motion=reduce]) .secondary:hover .glyph { transform:translateX(2px); }
+    :root:not([data-motion=reduce]) .support .secondary:hover .glyph,:root:not([data-motion=reduce]) .sheet-body nav a:hover .glyph {transform:translate(1px,-1px);}
+    :root:not([data-motion=reduce]) .comparison-link:hover .glyph,:root:not([data-motion=reduce]) #device_comparison .secondary:hover .glyph {transform:translateY(2px);}
   }
   .icon-button:hover,label:hover,summary:hover {background:var(--color-surface-alt);}
 }
 body,dialog,.sheet-top,.card,.opening .art::before,.opening .art::after,.docked {
   transition:background-color var(--dur-fast) ease-out,color var(--dur-fast) ease-out;
 }
-.secondary .glyph,.sheet-body nav .glyph,.help summary .glyph {transition:transform var(--dur-fast) var(--ease);}
+.secondary .glyph,.sheet-body nav .glyph,.help summary .glyph {transition:transform var(--dur-hover) var(--ease);}
 .skip {position:fixed;inset:var(--space-2) auto auto var(--space-2);z-index:10;background:var(--color-surface);padding-inline:var(--space-4)}
 .skip:not(:focus) {transform:translateX(calc(-100% - var(--space-2)));}
 label {position:relative;}
@@ -97,7 +97,11 @@ html:has(dialog[open]) { overflow:hidden; }
 .lead {max-width:38ch; margin-top:var(--space-stack); color:var(--color-text-muted);}
 .intro {display:inline-grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,21rem); margin-block:var(--space-stack); gap:var(--space-4);max-width:100%;}
 .intro label {justify-content:center;gap:var(--space-4);padding-inline:var(--space-2);border:1px solid var(--color-control-border);}
-.platforms label {position:relative; transition:background-color var(--dur-fast) var(--ease);}
+.platforms label {
+  position:relative;
+  transition:background-color var(--dur-hover) var(--ease),box-shadow var(--dur-instant) var(--ease);
+}
+.platforms label:has(input:active) { box-shadow:inset 0 0 0 1px currentColor; }
 .choice-name {white-space:nowrap;}
 .choice-name,.platforms .check {display:flex;align-items:center;gap:var(--space-2)}
 .platforms .check {visibility:hidden;}
@@ -111,8 +115,8 @@ html:has(dialog[open]) { overflow:hidden; }
 .scene {min-width:0; position:relative;}
 .scene figcaption {margin-bottom:var(--space-2);}
 .art {position:relative;isolation:isolate;border-radius:var(--radius-2);overflow:hidden;aspect-ratio:3/2;}
-.outgoing {position:absolute;pointer-events:none;max-width:none;z-index:1;}
-.comparison .outgoing {inset:0;margin:auto;}
+.outgoing,.match-seam {position:absolute;pointer-events:none;max-width:none;z-index:1;}
+.match-seam { width:1px;height:var(--space-4);margin-block-start:calc(-1 * var(--space-2));background:var(--color-canvas); }
 .wallpaper,.outgoing {display:block;width:100%;height:100%;object-fit:cover;object-position:75% 50%;}
 /* Keep the original crop as a minimum footprint. At text zoom the message,
    never a nested scroller or an absolutely positioned layer, sets the height. */
@@ -145,8 +149,10 @@ html:has(dialog[open]) { overflow:hidden; }
 .scene[data-picture=windows] [data-for=android],.scene[data-picture=android] [data-for=windows] {display:none!important;}
 :where(html) .scene[data-picture=windows] [data-for=windows],:where(html) .scene[data-picture=android] [data-for=android] {display:block!important;}
 .opening .art::before,.opening .art::after {content:"";position:absolute;z-index:2;width:50%;height:7%;background:var(--color-canvas);}
-.opening .art::before {top:0;right:0;}
-.opening .art::after {bottom:0;left:0;}
+/* Paint 8px past the clipped edge, so horizontal registration never
+   exposes a gap or reaches farther into the face or launcher vertically. */
+.opening .art::before {top:0;right:0;box-shadow:var(--space-2) 0 var(--color-canvas);}
+.opening .art::after {bottom:0;left:0;box-shadow:calc(-1 * var(--space-2)) 0 var(--color-canvas);}
 .cmyk,.moments::before {display:block;position:absolute;z-index:3;left:0;bottom:7%;width:var(--space-4);height:var(--space-1);background:var(--color-cyan);box-shadow:var(--space-4) 0 var(--color-magenta),var(--space-6) 0 var(--color-yellow),var(--space-7) 0 var(--color-ink);}
 .launcher {position:absolute;inset:auto 0 11%;display:flex;justify-content:center;gap:4%;pointer-events:none;}
 .launcher span {width:9%; background:var(--color-surface);padding:1.4%;border-radius:var(--radius-pill);}
@@ -387,7 +393,7 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 .hero .intro .choice-name { white-space:normal; overflow-wrap:normal; }
 .hero .intro .check { flex:none; }
 .hero .intro label:has(:checked) .choice-name { color:var(--color-text); }
-.hero .intro label:has(:checked) { box-shadow:inset 0 -2px var(--color-accent); }
+
 
 /* Keep availability beside its actual link, including when the comparison
    moves below it. The slot remains measurable when its one bar docks. */
@@ -533,5 +539,77 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
     .hero .primary { min-height:var(--space-7);padding-inline:var(--space-4); }
     #availability { text-align:start; }
   }
+}
+
+/* Four local sections share the paper edge, never a moving image plane. */
+:is(#companion_response,#device_comparison,#wallpaper_setup,#cost_and_download) {
+  position:relative;
+}
+:is(#companion_response,#device_comparison,#wallpaper_setup,#cost_and_download)::before {
+  content:"";position:absolute;inset:var(--space-4) auto auto 0;
+  width:var(--space-6);height:1px;pointer-events:none;transform-origin:left;
+  background:var(--color-divider);transition:background-color var(--dur-hover) var(--ease);
+}
+:is(#companion_response,#device_comparison,#wallpaper_setup,#cost_and_download):is(:focus-within,:target)::before {
+  background:var(--color-text);
+}
+
+/* One resting composition; entry affects the registration marks only.
+   Local focus and selection remain visible even without motion. */
+.hero h1,.hero .lead { position:relative; }
+.hero h1::after,.hero .lead::after {
+  content:"";position:absolute;left:0;bottom:0;
+  width:var(--space-8);height:1px;pointer-events:none;
+  transform-origin:left;background:var(--color-text);
+  transition:background-color var(--dur-hover) var(--ease);
+}
+.hero h1:lang(vi)::after { bottom:-.1em; }
+.hero .lead::after { width:var(--space-6);background:transparent; }
+@container opening (width < 57rem) {
+  .hero h1::after { left:calc(50% - var(--space-6)); }
+  .hero .lead::after { left:calc(50% - var(--space-4)); }
+}
+.hero:is(:target,:focus-within) h1::after { background:var(--color-accent); }
+.hero:is(:target,:focus-within) .lead::after { background:var(--color-text-muted); }
+.hero:has(.intro input[value=windows]:checked):not(:target,:focus-within) h1::after {
+  background:var(--color-text-muted);
+}
+.opening .art::before,.opening .art::after { pointer-events:none; }
+.opening .cmyk { pointer-events:none;background:none;box-shadow:none; }
+.opening .cmyk i { position:absolute;top:0;left:0;width:100%;height:100%;background:var(--color-cyan); }
+.opening .cmyk i:nth-child(2) { left:100%;background:var(--color-magenta); }
+.opening .cmyk i:nth-child(3) { left:200%;background:var(--color-yellow); }
+.opening .cmyk i:nth-child(4) { left:300%;background:var(--color-ink); }
+.platforms label::after {
+  content:"";position:absolute;pointer-events:none;inset:auto 0 0;
+  height:2px;background:var(--color-accent);transform-origin:left;
+  transform:scaleX(0);transition:transform var(--dur-mid) var(--ease);
+}
+.platforms label:has(:checked)::after { transform:scaleX(1); }
+.platforms .choice-name .glyph,.platforms .check .glyph,.platforms .hint {
+  transition:color var(--dur-hover) var(--ease),text-decoration-color var(--dur-hover) var(--ease);
+}
+.platforms .hint { text-decoration:underline 1px transparent;text-underline-offset:var(--space-1); }
+.platforms label:has(:checked) .choice-name .glyph,
+.platforms label:focus-within .check .glyph { color:var(--color-accent-text); }
+.platforms label:has(:checked) .hint,
+.platforms label:focus-within .hint { text-decoration-color:var(--color-text-muted); }
+.scene .art { outline:1px solid transparent;outline-offset:-1px; }
+main.wrap:focus .hero h1::after { background:var(--color-accent); }
+.scene .art,.scene figcaption { transition:outline-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease); }
+.scene .launcher span,.scene .pointer,.scene .chat-shape {
+  outline:1px solid transparent;outline-offset:1px;
+  transition:outline-color var(--dur-hover) var(--ease);
+}
+.hero:focus-within .opening .art,.comparison:focus-within .art,.scene:focus-within .art {
+  outline-color:var(--color-text);
+}
+.hero:focus-within .opening figcaption,.comparison:focus-within figcaption,
+.scene:focus-within figcaption { color:var(--color-accent-text); }
+.hero:has(.intro:focus-within) .launcher span,
+.comparison:has(.compare:focus-within) :is(.launcher span,.pointer,.chat-shape) { outline-color:var(--color-canvas); }
+@media (forced-colors:active) {
+  .platforms label:has(:checked) { outline:1px solid Highlight;outline-offset:-3px; }
+  .platforms label:has(:focus-visible) { outline:2px solid Highlight;outline-offset:var(--space-1); }
 }
 

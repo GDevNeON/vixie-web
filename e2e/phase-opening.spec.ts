@@ -467,3 +467,548 @@ test('C.long-text', async ({ page }, info) => {
     }
   }
 });
+
+
+// 01-05-2: seek and interrupt the actual authored WAAPI effects. The test
+// changes only their clocks, never keyframes, style, or production timers.
+const entrance = {
+  'vixie:baseline': [0, 180],
+  'vixie:corner-top': [80, 300],
+  'vixie:corner-bottom': [200, 300],
+  'vixie:cmyk-0': [380, 160],
+  'vixie:cmyk-1': [420, 160],
+  'vixie:cmyk-2': [460, 160],
+  'vixie:cmyk-3': [500, 160],
+};
+const cuts = ['vixie:match-cut', 'vixie:match-seam'];
+type OpeningProbe = typeof window & { openingEffects: Animation[] };
+
+async function pauseEffects(page: Page, ids: string[]) {
+  await page.addInitScript(ids => {
+    const probe = window as OpeningProbe;
+    probe.openingEffects = [];
+    const watch = new Set(ids);
+    const desc = Object.getOwnPropertyDescriptor(Animation.prototype, 'id')!;
+    Object.defineProperty(Animation.prototype, 'id', {
+      ...desc,
+      set(this: Animation, id: string) {
+        desc.set!.call(this, id);
+        if (!watch.has(id) || probe.openingEffects.includes(this)) return;
+        this.pause();
+        this.currentTime = 0;
+        probe.openingEffects.push(this);
+        const key = 'opening-test:' + id;
+        sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key)) + 1));
+      },
+    });
+  }, ids);
+}
+
+async function effectCounts(page: Page, ids: string[]) {
+  return page.evaluate(ids => Object.fromEntries(ids.map(id => [
+    id, Number(sessionStorage.getItem('opening-test:' + id)),
+  ])), ids);
+}
+
+async function seek(page: Page, ids: string[], time: number) {
+  await page.evaluate(({ ids, time }) => {
+    for (const a of (window as OpeningProbe).openingEffects)
+      if (ids.includes(a.id) && a.playState === 'paused') a.currentTime = time;
+  }, { ids, time });
+}
+
+async function noActiveEffects(page: Page, ids: string[]) {
+  expect(await page.evaluate(ids => document.getAnimations().filter(a =>
+    ids.includes(a.id) && (a.playState === 'running' || a.playState === 'paused')).map(a => a.id), ids)).toEqual([]);
+}
+
+async function posture(page: Page) {
+  return page.locator(home).evaluate(node => Array.from(node.querySelectorAll(
+    'h1,.lead,.intro label,[data-download],#availability,figcaption,.opening .wallpaper,.opening .launcher span',
+  )).filter(el => getComputedStyle(el).visibility === 'visible' && el.getClientRects().length > 0).map(el => {
+    const b = el.getBoundingClientRect();
+    return { key: el.className || el.tagName, box: [b.x, b.y, b.width, b.height] };
+  }));
+}
+
+function samePosture(actual: Awaited<ReturnType<typeof posture>>, still: Awaited<ReturnType<typeof posture>>) {
+  expect(actual.map(r => r.key)).toEqual(still.map(r => r.key));
+  for (const [i, { key, box }] of actual.entries())
+    for (const [j, value] of box.entries())
+      expect(Math.abs(value - still[i].box[j]), key + ' ' + ['x', 'y', 'width', 'height'][j]).toBeLessThanOrEqual(1);
+}
+
+test('A01 A08: six opening frames keep copy, controls and art fixed; focus settles once', async ({ page }, info) => {
+  const [width, height] = views(info)[0];
+  await page.setViewportSize({ width, height });
+  const os = width <= 760 ? 'windows' : 'android';
+  const lang = width <= 1023 ? 'vi' : 'en';
+  const ids = Object.keys(entrance);
+  await pauseEffects(page, ids);
+  await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: lang === 'vi' ? 'dark' : 'light' });
+  await open(page, lang, os);
+  await layoutReady(page);
+  const required = eligible.has(os) ? ids : ['vixie:baseline'];
+  const timing = await page.evaluate(() => Object.fromEntries((window as OpeningProbe).openingEffects.map(a => {
+    const t = a.effect!.getTiming();
+    return [a.id, [t.delay, t.duration]];
+  })));
+  for (const id of required) expect(timing[id], id).toEqual(entrance[id as keyof typeof entrance]);
+  const starts = await effectCounts(page, ids);
+  for (const id of ids) expect(starts[id]).toBe(timing[id] ? 1 : 0);
+  const still = await posture(page);
+  for (const time of [0, 80, 200, 380, 500, 700]) await test.step(time + 'ms', async () => {
+    await seek(page, ids, time);
+    await inspect(page, os);
+    samePosture(await posture(page), still);
+    await expect(page.locator(download)).toBeInViewport();
+  });
+  await seek(page, ids, 200);
+  await at(page, os).focus();
+  await noActiveEffects(page, ids);
+  await expect(at(page, os)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await focusRing(page, download);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await layoutReady(page);
+  samePosture(await posture(page), still);
+  expect(await effectCounts(page, ids)).toEqual(starts);
+});
+
+async function noCuts(page: Page) {
+  await expect(page.locator('.outgoing,.match-seam')).toHaveCount(0);
+  await noActiveEffects(page, cuts);
+}
+
+async function ownership(page: Page) {
+  for (const [selector, id] of [
+    ['main', 'A01'], [home + ' h1,' + home + ' .lead', 'A08'],
+    [intro + ',' + intro + ' .choice-name,' + intro + ' .check', 'A09'],
+    [home + ' .opening,' + home + ' figcaption,' + home + ' .cmyk', 'A11'],
+    [home + ' .launcher img', 'A12'],
+  ] as const) {
+    const owners = await page.locator(selector).evaluateAll(nodes =>
+      nodes.map(n => n.closest('[data-motion-owner]')?.getAttribute('data-motion-owner')?.split(/\s+/) ?? []));
+    expect(owners.length, selector).toBeGreaterThan(0);
+    expect(owners.every(tokens => tokens.includes(id)), selector + ' / ' + id).toBe(true);
+  }
+}
+
+// Capture requests from navigation, without interception or speculative fetch.
+// Optional full-source paths come from this exact build, not a guessed hash.
+function watchRequests(page: Page) {
+  const seen = new Set<string>(), heavy = new Set<string>(), errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', req => {
+    const url = new URL(req.url());
+    seen.add(url.href);
+    if (req.resourceType() === 'media' ||
+        /\.(?:moc3|model3\.json|motion3\.json|glb|gltf|vrm|wasm|mp4|webm|mp3|wav)$/i.test(url.pathname))
+      heavy.add(url.href);
+  });
+  return async () => {
+    const optional = await page.locator('[data-full-android],[data-full-windows]').evaluateAll(nodes =>
+      nodes.flatMap(n => ['data-full-android', 'data-full-windows'].flatMap(attr => {
+        const src = n.getAttribute(attr);
+        return src ? [new URL(src, location.href).href] : [];
+      })));
+    expect(optional.filter(src => seen.has(src))).toEqual([]);
+    expect([...heavy]).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(await page.locator('video,audio').evaluateAll(nodes =>
+      nodes.filter(node => !(node as HTMLMediaElement).paused).length)).toBe(0);
+  };
+}
+
+async function requireChoice(page: Page, lang: Locale, os: OS) {
+  await expect(at(page, os)).toBeChecked();
+  for (const key of platforms) {
+    await expect(at(page, key)).toBeEnabled();
+    await expect(at(page, key)).toHaveAccessibleName(devices[key]);
+  }
+  await expect(page.locator(download)).toBeVisible();
+  await expect(page.locator(download)).toHaveAccessibleName(dictionary[lang]['phase.download'] + ' · ' + devices[os]);
+  await expect(page.locator(download)).toHaveAttribute('href', url(lang, os));
+  expect(new URL(page.url()).searchParams.get('platform')).toBe(os);
+}
+
+
+// The stale continuation is a real detached candidate rejected only after
+// switching back. Active generations are checked separately for recovery.
+type DecodeProbe = typeof window & { openingDecode: { count: number; reject: (() => void)[]; hold: boolean } };
+
+async function holdNextDecode(page: Page, os: OS) {
+  await page.locator(home + ' .wallpaper').evaluate((img, os) => {
+    const source = new URL(img.getAttribute('data-' + os)!, location.href).href;
+    const state = { count: 0, reject: [] as (() => void)[], hold: true };
+    (window as DecodeProbe).openingDecode = state;
+    const original = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      if (this !== img && this.src === source && state.hold) {
+        state.count++;
+        return new Promise<void>((_, reject) => state.reject.push(() =>
+          reject(new DOMException('Injected decode failure', 'EncodingError'))));
+      }
+      return original.call(this);
+    };
+  }, os);
+}
+
+async function rejectHeld(page: Page, hold = false) {
+  await page.evaluate(hold => {
+    const decode = (window as DecodeProbe).openingDecode;
+    decode.hold = hold;
+    for (const reject of decode.reject.splice(0)) reject();
+  }, hold);
+  await layoutReady(page);
+}
+
+test.describe('native touch and keyboard while replacing the wallpaper', () => {
+  test.use({ hasTouch: true });
+
+  test('A09 A12: twenty rapid reversals, stale and current decode errors', async ({ page }, info) => {
+    const [width, height] = views(info)[0];
+    const lang = width <= 1023 ? 'vi' : 'en';
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const audit = watchRequests(page);
+    const original = width <= 760 ? 'android' : 'windows';
+    const next = opposite(original);
+    await open(page, lang, original);
+    await ownership(page);
+    const scene = page.locator(home + ' .opening');
+    const image = scene.locator('img.wallpaper');
+    const populated = eligible.size === 2;
+    const oldSrc = await image.getAttribute('src');
+    const advance = original === 'android' ? 'ArrowRight' : 'ArrowLeft';
+    const back = original === 'android' ? 'ArrowLeft' : 'ArrowRight';
+    if (populated) await holdNextDecode(page, next);
+    await at(page, next).tap();
+    await requireChoice(page, lang, next);
+    if (populated) {
+      await expect(scene).toHaveAttribute('data-pending', next);
+      await expect(scene).toHaveAttribute('aria-busy', 'true');
+      await expect(scene).toHaveAttribute('data-picture', original);
+      await expect(scene.locator('figcaption')).toHaveText(dictionary[lang]['phase.simulation'].replace('{os}', devices[original]), { useInnerText: true });
+      await expect(image).toHaveAttribute('src', oldSrc!);
+      await expect(image).toHaveAttribute('alt', dictionary[lang]['phase.dozing']);
+      await expect(scene.locator('.launcher > span')).toHaveCount(5);
+      await expect(scene.locator('.launcher')).toBeVisible();
+    }
+    // Keyboard is a genuine native radio event, not a call to app internals.
+    await at(page, next).focus();
+    await page.keyboard.press(back);
+    await requireChoice(page, lang, original);
+    for (let i = 0; i < 20; i++) {
+      const toNext = i % 2 === 0;
+      await page.keyboard.press(toNext ? advance : back);
+      const wanted = toNext ? next : original;
+      expect(await page.evaluate(() => ({
+        platform: document.documentElement.dataset.os,
+        query: new URL(location.href).searchParams.get('platform'),
+        saved: localStorage.getItem('vixie.platform'),
+        checked: document.querySelector<HTMLInputElement>('input[name=intro]:checked')?.value,
+        cta: new URL(document.querySelector<HTMLAnchorElement>('.hero [data-download]')!.href).searchParams.get('platform'),
+      }))).toEqual({ platform: wanted, query: wanted, saved: wanted, checked: wanted, cta: wanted });
+    }
+    if (populated) {
+      expect(await page.evaluate(() => (window as DecodeProbe).openingDecode.count)).toBeGreaterThan(0);
+      await rejectHeld(page, true);
+      await selected(page, lang, original);
+      await noCuts(page);
+      // A failure in the *current* generation uses recovery, but never
+      // removes the controls or redirects Download to the earlier device.
+      await page.keyboard.press(advance);
+      await expect(scene).toHaveAttribute('data-pending', next);
+      await rejectHeld(page);
+      await expect(scene).not.toHaveAttribute('data-pending');
+      await expect(scene).toHaveAttribute('data-picture', next);
+      await expect(scene.locator('.image-fallback')).toBeVisible();
+      await expect(scene.locator('[data-description]')).toHaveText(dictionary[lang]['phase.dozing']);
+      await requireChoice(page, lang, next);
+    }
+    await at(page, original).tap();
+    await selected(page, lang, original);
+    await at(page, next).tap();
+    await selected(page, lang, next);
+    await expect(page.locator('#device_comparison input:checked')).toHaveValue(next);
+    const compare = page.locator('#device_comparison .wallpaper_contact');
+    await compare.scrollIntoViewIfNeeded();
+    await expect(compare).toHaveAttribute('data-picture', next);
+    if (await compare.locator('img.wallpaper').getAttribute('data-' + next)) {
+      await expect(compare).toHaveAttribute('data-ready', next);
+      for (const cue of ['.pointer', '.chat-shape']) {
+        const locator = compare.locator(cue);
+        if (next === 'windows') await expect(locator).toBeVisible();
+        else await expect(locator).toBeHidden();
+        await expect(locator).toHaveAttribute('aria-hidden', 'true');
+      }
+    }
+    await noCuts(page);
+    await audit();
+  });
+});
+
+
+// Inspect the projected seam and original pixel geometry before either plane
+// retires. Tolerate fractional CSS layout, not landscape/portrait stretching.
+async function cutGeometry(page: Page, previous: OS, current: OS, original: number[]) {
+  const scene = page.locator(home + ' .opening');
+  await expect(scene.locator('.outgoing')).toHaveCount(1);
+  await expect(scene.locator('.match-seam')).toHaveCount(1);
+  const counts = await page.locator('[data-scene]').evaluateAll(figures => figures.map(node =>
+    [node.querySelectorAll('.outgoing').length, node.querySelectorAll('.match-seam').length]));
+  expect(counts.every(([old, seam]) => old === seam && old <= 1)).toBe(true);
+  await expect(scene.locator('.outgoing')).toHaveAttribute('alt', '');
+  await expect(scene.locator('.outgoing')).toHaveAttribute('aria-hidden', 'true');
+  await expect(scene.locator('.match-seam')).toHaveAttribute('aria-hidden', 'true');
+  const model = await scene.evaluate((node, { previous, current }) => {
+    const wallpaper = node.querySelector<HTMLImageElement>('img.wallpaper')!;
+    const old = node.querySelector<HTMLImageElement>('img.outgoing')!;
+    const seam = node.querySelector<HTMLElement>('.match-seam')!;
+    const [fx, fy] = wallpaper.getAttribute('data-focus-' + current)!.split(',').map(x => Number(x) / 100);
+    const [px, py] = getComputedStyle(wallpaper).objectPosition.split(' ').map(x => parseFloat(x) / 100);
+    const image = wallpaper.getBoundingClientRect();
+    const scale = Math.max(image.width / wallpaper.naturalWidth, image.height / wallpaper.naturalHeight);
+    const [w, h] = [wallpaper.naturalWidth * scale, wallpaper.naturalHeight * scale];
+    const retired = old.getBoundingClientRect();
+    const edges = getComputedStyle(old).clipPath.match(/-?\d+(?:\.\d+)?(?=px)/g)?.map(Number);
+    return {
+      expected: [(image.width - w) * px + w * fx, (image.height - h) * py + h * fy],
+      seam: [parseFloat(seam.style.left), parseFloat(seam.style.top)],
+      old: [retired.width, retired.height],
+      strip: edges?.length === 4 ? [retired.width - edges[1] - edges[3], retired.height - edges[0] - edges[2]] : [],
+      oldSourceMatches: old.src === new URL(wallpaper.getAttribute('data-' + previous)!, location.href).href,
+      newSourceMatches: wallpaper.src === new URL(wallpaper.getAttribute('data-' + current)!, location.href).href,
+      interactiveLayer: [old, seam].some(layer => getComputedStyle(layer).pointerEvents !== 'none'),
+    };
+  }, { previous, current });
+  for (let i = 0; i < 2; i++) {
+    expect(Math.abs(model.old[i] - original[i]), 'retired plane dimensions').toBeLessThanOrEqual(1);
+    expect(Math.abs(model.seam[i] - model.expected[i]), 'projected focal coordinate').toBeLessThanOrEqual(1);
+  }
+  expect(model.strip).toHaveLength(2);
+  expect(Math.abs(model.strip[0] - 8)).toBeLessThanOrEqual(1);
+  expect(Math.abs(model.strip[1] - 16)).toBeLessThanOrEqual(1);
+  expect(model.oldSourceMatches && model.newSourceMatches && !model.interactiveLayer).toBe(true);
+}
+
+test('A11: match planes retire at 180ms or earlier on focus, reduce, hide and restore', async ({ page }, info) => {
+  const size = views(info)[0];
+  await page.setViewportSize(viewport(size));
+  const lang = size[0] <= 1023 ? 'vi' : 'en';
+  const initial = size[0] <= 760 ? 'windows' : 'android';
+  const ids = Object.keys(entrance);
+  const audit = watchRequests(page);
+  await pauseEffects(page, [...ids, ...cuts]);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await open(page, lang, initial);
+  await layoutReady(page);
+  const entranceStarts = await effectCounts(page, ids);
+  expect(entranceStarts['vixie:baseline']).toBe(1);
+
+  let os: OS = initial;
+  const change = async () => {
+    const image = page.locator(home + ' img.wallpaper');
+    const previous = os;
+    const original = await image.evaluate(img => {
+      const r = img.getBoundingClientRect();
+      return [r.width, r.height];
+    });
+    os = opposite(os);
+    await at(page, previous).focus();
+    await page.keyboard.press(os === 'windows' ? 'ArrowRight' : 'ArrowLeft');
+    await selected(page, lang, os);
+    await noActiveEffects(page, ids);
+    if (eligible.size === 2) {
+      await cutGeometry(page, previous, os, original);
+      const timing = await page.evaluate(cuts =>
+        (window as OpeningProbe).openingEffects.filter(a => cuts.includes(a.id) && a.playState === 'paused')
+          .map(a => [a.id, a.effect!.getComputedTiming().endTime]), cuts);
+      expect(timing.sort()).toEqual([['vixie:match-cut', 180], ['vixie:match-seam', 180]]);
+      await seek(page, cuts, 80);
+      await cutGeometry(page, previous, os, original);
+      await inspect(page, os);
+    } else await noCuts(page);
+  };
+
+  await change();
+  const resting = await posture(page);
+  if (eligible.size === 2) {
+    // Let the browser finish actual 180ms animations, not a fixed sleep.
+    await page.evaluate(cuts => {
+      for (const a of (window as OpeningProbe).openingEffects)
+        if (cuts.includes(a.id) && a.playState === 'paused') a.play();
+    }, cuts);
+    await noCuts(page);
+  }
+  samePosture(await posture(page), resting);
+
+  await change();
+  await page.locator(download).focus();
+  await noCuts(page);
+
+  await change();
+  const beforeReduce = await posture(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await noCuts(page);
+  await layoutReady(page);
+  samePosture(await posture(page), beforeReduce);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'normal');
+
+  await change();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    try { document.dispatchEvent(new Event('visibilitychange')); }
+    finally { Reflect.deleteProperty(document, 'hidden'); }
+  });
+  await noCuts(page);
+
+  await change();
+  const beforeRestore = await posture(page);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await noCuts(page);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await selected(page, lang, os);
+  await layoutReady(page);
+  await noCuts(page);
+  samePosture(await posture(page), beforeRestore);
+  expect(await effectCounts(page, ids)).toEqual(entranceStarts);
+
+  await page.locator(download).click();
+  await expect(page).toHaveURL(url(lang, os));
+  await expect(page.locator('input[name=download]:checked')).toHaveValue(os);
+  await page.goBack();
+  await selected(page, lang, os);
+  await noCuts(page);
+  expect(await effectCounts(page, ids)).toEqual(entranceStarts);
+  await audit();
+});
+
+test('A01: stricter saved motion preference prevents opening replay', async ({ page }, info) => {
+  await page.setViewportSize(viewport(views(info)[0]));
+  const ids = Object.keys(entrance);
+  await pauseEffects(page, ids);
+  await page.addInitScript(() => localStorage.setItem('vixie.reduce', 'true'));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await open(page, 'vi', 'windows');
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
+  expect(Object.values(await effectCounts(page, ids))).toEqual(ids.map(() => 0));
+  await noActiveEffects(page, ids);
+  await layoutReady(page);
+  await inspect(page, 'windows');
+});
+
+
+test('C.loading: native choice and named Download work before the module loads', async ({ page }, info) => {
+  await page.setViewportSize(viewport(views(info)[0]));
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const held = new Set<string>();
+  await page.route('**/_astro/*.js', async route => {
+    if (route.request().resourceType() !== 'script') return route.continue();
+    held.add(route.request().url());
+    await gate;
+    await route.continue();
+  });
+  try {
+    const response = await page.goto('/vi/?platform=windows', { waitUntil: 'commit' });
+    expect(response?.status()).toBe(200);
+    const module = page.locator('script[type="module"][src^="/_astro/"]').first();
+    await expect(module).toBeAttached();
+    const moduleURL = new URL((await module.getAttribute('src'))!, page.url()).href;
+    await expect.poll(() => held.has(moduleURL)).toBe(true);
+    // The browser parsed real production markup, but cannot have executed the
+    // blocked module. Head and inline document startup remain untouched.
+    await expect.poll(() => page.evaluate(() => document.readyState)).toBe('interactive');
+    await requireChoice(page, 'vi', 'windows');
+    await expect(at(page, 'android')).not.toBeChecked();
+    await expect(page.locator('html')).toHaveAttribute('data-os', 'windows');
+    await expect(page.locator(download)).toBeInViewport();
+    await at(page, 'android').check();
+    await requireChoice(page, 'vi', 'android');
+    await expect(at(page, 'windows')).not.toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem('vixie.platform'))).toBe('android');
+  } finally {
+    release();
+  }
+  await page.waitForLoadState('domcontentloaded');
+  await selected(page, 'vi', 'android');
+  await requireChoice(page, 'vi', 'android');
+  expect(await page.evaluate(() => localStorage.getItem('vixie.platform'))).toBe('android');
+});
+
+
+test('A11: the local cut protects both eyes and hand or stays absent without a pair', async ({ page }, info) => {
+  const cutsByProject: Record<string, readonly (readonly [number, number, Locale])[]> = {
+    'chromium-phone': [[320, 568, 'en'], [375, 667, 'vi']],
+    'chromium-tablet': [[768, 1024, 'en'], [820, 1180, 'vi']],
+    'chromium-desktop': [[1024, 768, 'en'], [1440, 900, 'vi']],
+  };
+  await pauseEffects(page, cuts);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const [width, height, lang] of cutsByProject[info.project.name] ?? Object.values(cutsByProject).flat()) {
+    await page.setViewportSize({ width, height });
+    await open(page, lang, 'windows');
+    await layoutReady(page);
+    for (const os of ['android', 'windows'] as const) await test.step(width + 'px / ' + os, async () => {
+      await at(page, opposite(os)).focus();
+      await page.keyboard.press(os === 'windows' ? 'ArrowRight' : 'ArrowLeft');
+      await selected(page, lang, os);
+      const scene = page.locator(home + ' .opening');
+      if (eligible.size !== 2) {
+        if (!eligible.has(os)) {
+          await expect(scene.locator('img.wallpaper:visible')).toHaveCount(0);
+          await expect(scene.locator('.image-fallback')).toBeVisible();
+        }
+        await noCuts(page);
+        return;
+      }
+      await expect(scene.locator('.match-seam')).toHaveCount(1);
+      await expect(scene.locator('.outgoing')).toHaveCount(1);
+      const sampled: number[][] = [];
+      const [eyes, hand] = await scene.locator('img.wallpaper').evaluate((img: HTMLImageElement, regions) => {
+        const box = img.getBoundingClientRect();
+        const css = getComputedStyle(img);
+        if (css.objectFit !== 'cover' || !img.naturalWidth || !img.naturalHeight) throw Error('Expected populated cover crop');
+        const [px, py] = css.objectPosition.split(' ').map(x => parseFloat(x) / 100);
+        const scale = Math.max(box.width / img.naturalWidth, box.height / img.naturalHeight);
+        const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+        const x = box.left + (box.width - w) * px, y = box.top + (box.height - h) * py;
+        return regions.map(([left, top, width, height]) =>
+          [x + left * w / 100, y + top * h / 100, width * w / 100, height * h / 100]);
+      }, [landmarks[os].eyes, landmarks[os].hand]);
+      for (const time of [0, 80, 179]) {
+        await seek(page, cuts, time);
+        sampled.push(await scene.locator('.match-seam').evaluate(seam => {
+          const b = seam.getBoundingClientRect();
+          return [b.left, b.top, b.width, b.height];
+        }));
+      }
+      const sliver = await scene.locator('.outgoing').evaluate(old => {
+        const b = old.getBoundingClientRect();
+        const clip = getComputedStyle(old).clipPath.match(/-?\d+(?:\.\d+)?(?=px)/g)?.map(Number);
+        if (clip?.length !== 4) throw Error('Expected clipped outgoing plane');
+        const [t, r, d, l] = clip;
+        return [b.left + l, b.top + t, b.width - l - r, b.height - t - d];
+      });
+      const minX = Math.min(...sampled.map(r => r[0])), minY = Math.min(...sampled.map(r => r[1]));
+      const swept = [
+        minX, minY,
+        Math.max(...sampled.map(r => r[0] + r[2])) - minX,
+        Math.max(...sampled.map(r => r[1] + r[3])) - minY,
+      ];
+      for (const [name, [x, y, w, h]] of [['eyes', eyes], ['hand', hand]] as const) {
+        for (const [layer, [a, b, c, d]] of [['incoming seam', swept], ['outgoing strip', sliver]] as const) {
+          expect(c, layer + ' width').toBeGreaterThan(0);
+          expect(d, layer + ' height').toBeGreaterThan(0);
+          expect(a >= x + w || x >= a + c || b >= y + h || y >= b + d,
+            width + 'px ' + os + ': ' + layer + ' touches ' + name).toBe(true);
+        }
+      }
+      await page.locator(download).focus();
+      await noCuts(page);
+    });
+  }
+});
