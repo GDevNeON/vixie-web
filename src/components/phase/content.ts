@@ -16,10 +16,23 @@ const verifiedSteps: SetupEvidence = {
 // Static Home can switch OS after it loads. A complete sequence for only one
 // device is not proof for the other, and extra or missing entries never pass.
 export function setupState(evidence: SetupEvidence) {
-  const complete = platforms.every(os =>
-    evidence[os].length === 3 && [0, 1, 2].every(i => evidence[os][i] === true))
-  if (complete) return 'complete'
-  return platforms.some(os => evidence[os].includes(true)) ? 'partial' : 'empty'
+  let any = false
+  let complete = true
+  for (const os of platforms) {
+    const steps = evidence && Object.hasOwn(evidence, os) ? evidence[os] : null
+    if (!Array.isArray(steps)) {
+      complete = false
+      continue
+    }
+    if (steps.length !== 3) complete = false
+    // Ignore inherited entries, holes and truthy strings. A fourth entry
+    // cannot substitute for a missing selection, preview or device check.
+    for (let i = 0; i < 3; i++) {
+      if (Object.hasOwn(steps, i) && steps[i] === true) any = true
+      else complete = false
+    }
+  }
+  return complete ? 'complete' : any ? 'partial' : 'empty'
 }
 export const setupVerified = setupState(verifiedSteps) === 'complete'
 export function setupForBuild(review: boolean) {

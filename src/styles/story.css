@@ -244,3 +244,129 @@
     #device_comparison .comparison > figure { align-self:center; }
   }
 }
+
+/* Setup reads down the paper. Native list numbering tracks the step rather
+   than taking over the image, and a wide grid puts proof beside the sequence. */
+#wallpaper_setup { container:setup-story / inline-size; display:block; }
+#wallpaper_setup .setup-layout {
+  display:grid;
+  grid-template:"title" "steps" "result" / minmax(0,1fr);
+  gap:var(--space-stack) var(--space-7);
+  align-items:start;
+}
+#wallpaper_setup .setup-title {
+  grid-area:title;
+  text-align:start;
+}
+#wallpaper_setup .setup-title h2 {
+  max-width:20ch;
+  margin-inline:0;
+}
+#wallpaper_setup .setup-title > a,
+#wallpaper_setup .setup-waiting > a {
+  margin-block-start:var(--space-4);
+  max-width:100%;
+  text-align:start;
+}
+#wallpaper_setup .setup-notice { margin-block-end:var(--space-4); }
+#wallpaper_setup .setup-steps {
+  grid-area:steps;
+  display:block;
+  padding-inline-start:calc(1.5em + var(--space-2));
+  list-style:decimal outside;
+}
+#wallpaper_setup .setup-steps > li {
+  position:relative;
+  display:list-item;
+  min-height:0;
+  padding-block:var(--space-4) var(--space-stack);
+}
+#wallpaper_setup .setup-steps > li::marker {
+  color:var(--step-ink,var(--color-text-muted));
+  font-size:var(--text-small);
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+}
+#wallpaper_setup .setup-steps > li::before,
+#wallpaper_setup .setup-result::before,
+#cost_and_download .cost-row::before {
+  content:"";
+  position:absolute;
+  inset:0 0 auto;
+  height:1px;
+  background:var(--color-divider);
+  transform-origin:left;
+  pointer-events:none;
+}
+#wallpaper_setup .setup-result {
+  position:relative;
+  grid-area:result;
+  width:100%;
+  align-self:start;
+  min-width:0;
+  padding-block-start:var(--space-4);
+}
+#wallpaper_setup .setup-result .scene[data-picture=android] :is(figcaption, .art) {
+  width:min(100%,17rem);
+  margin-inline:auto;
+}
+#wallpaper_setup .setup-result .scene .fallback-actions { display:none; }
+/* Keep a focused recovery link alive if another image finishes decoding. */
+#wallpaper_setup .setup-result:has(.art:not(.failed)) .setup-recovery:not(:focus-within) {
+  display:none;
+}
+#wallpaper_setup .setup-recovery {
+  display:grid;
+  gap:var(--space-2);
+  justify-items:start;
+  padding-block:var(--space-4);
+}
+#wallpaper_setup .setup-recovery > a { text-align:start; }
+/* Only one native marker follows guide focus, an explicit link, or reading. */
+#wallpaper_setup:has(.setup-title > a:focus-visible) .setup-steps > li:first-child,
+#wallpaper_setup:not(:has(.setup-title > a:focus-visible)) .setup-steps > li:target,
+#wallpaper_setup:not(:has(.setup-title > a:focus-visible, .setup-steps > li:target)) .setup-steps > li[data-step-current] {
+  --step-ink:var(--color-accent-text);
+  --step-rule:2px;
+}
+#wallpaper_setup .setup-steps > li::before {
+  height:0;
+  background:none;
+  border-block-start:var(--step-rule,1px) solid var(--step-ink,var(--color-divider));
+}
+#wallpaper_setup:has(.setup-title > a:focus-visible, .setup-steps > li:is(:target, [data-step-current])) .setup-result::before,
+#wallpaper_setup .setup-result:focus-within::before {
+  height:0;
+  background:none;
+  border-block-start:2px solid var(--color-accent-text);
+}
+:is(#wallpaper_setup,#cost_and_download) h2:lang(en) {
+  hyphens:auto;
+  hyphenate-limit-chars:7 3 3;
+}
+@container setup-story (width >= 49rem) {
+  #wallpaper_setup .setup-layout {
+    grid-template:"title title" "steps result" / minmax(0,5fr) minmax(0,7fr);
+  }
+}
+
+/* Keep the closing route on the same ink edge as the selected OS/status. */
+#cost_and_download .cost-row {
+  position:relative;
+  border-top:0;
+  gap:var(--space-5) var(--space-7);
+}
+#cost_and_download .cost-row::before { background:var(--color-control-border); }
+html[data-os=windows] #cost_and_download .cost-row::before { transform-origin:right; }
+#cost_and_download .cost-row:focus-within::before { background:var(--color-accent-text); }
+#cost_and_download [data-closing-download] {
+  min-width:0;
+  max-width:100%;
+  text-align:start;
+  overflow-wrap:anywhere;
+}
+#cost_and_download #cost-status {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+#cost_and_download .cost-row:focus-within #cost-status h3 { color:var(--color-accent-text); }

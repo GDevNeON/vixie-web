@@ -524,3 +524,288 @@ for (const lang of ['en', 'vi'] as const) {
     await staticRoute();
   });
 }
+
+
+import { copy, setupState } from '../src/components/phase/content';
+
+const instructions = '#wallpaper_setup';
+const closing = '#cost_and_download';
+const closingLink = closing + ' a[data-download][data-closing-download]';
+const result = 'figure.scene.wallpaper_applied';
+const resultHash = {
+  android: '07849dff3c5890b86ed17d55a3a5566b2e60317293b0ed3b6e4b31992e2dafb6',
+  windows: 'cd0fc245336a2c64ff4356646ae2b8c376167c223ef0e3fc6ab262627cfa9c73',
+};
+
+function resultSourceAllowed(os: OS) {
+  if (!review) return false;
+  const file = new URL('../src/assets/phase-01/' + os + '_wallpaper_applied.webp', import.meta.url);
+  try {
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    return !!info?.isFile() && info.size < 2_000_000 &&
+      createHash('sha256').update(readFileSync(file)).digest('hex') === resultHash[os];
+  } catch { return false; }
+}
+
+test('S.overflow: actual setup evidence gate, per-device zero through three and extra details', () => {
+  const counts = [
+    [false, false, false], [true, false, false], [true, false, true], [true, true, true],
+  ];
+  for (const [android, a] of counts.entries()) for (const [windows, w] of counts.entries()) {
+    const expected = android === 3 && windows === 3 ? 'complete' : android || windows ? 'partial' : 'empty';
+    expect(setupState({ android: a, windows: w }), android + '/' + windows + ' verified').toBe(expected);
+  }
+  const complete = counts[3];
+  expect(setupState({ android: [], windows: [] })).toBe('empty');
+  for (const partial of [[true], [true, true], [true, true, true, true], [true, true, true, false]]) {
+    expect(setupState({ android: complete, windows: partial })).toBe('partial');
+    expect(setupState({ android: partial, windows: complete })).toBe('partial');
+  }
+  const inherited = [true, true, true];
+  delete inherited[1];
+  Object.setPrototypeOf(inherited, Object.assign(Object.create(Array.prototype), { 1: true }));
+  const malformed = [
+    { android: complete },
+    { android: complete, windows: ['true', true, true] },
+    { android: complete, windows: inherited },
+    Object.assign(Object.create({ windows: complete }), { android: complete }),
+  ];
+  for (const evidence of malformed)
+    expect(setupState(evidence as Parameters<typeof setupState>[0])).not.toBe('complete');
+});
+
+async function setupContent(page: Page, lang: Lang) {
+  const t = locales[lang];
+  const section = page.locator(instructions);
+  await expect(section).toHaveAttribute('data-setup-state', review ? 'review' : 'empty');
+  const title = section.getByRole('heading', { level: 2 });
+  await expect(title).toHaveAccessibleName(t[review ? 'phase.mockTitle' : 'phase.waiting']);
+  if (!review) {
+    await expect(section).not.toHaveAttribute('data-review-setup');
+    await expect(section.locator('ol, .setup-result, figure, [id^=step-]')).toHaveCount(0);
+    await expect(section.getByText(t['phase.waitBody'], { exact: true })).toBeVisible();
+    await expect(section.getByRole('link', { name: t['phase.openHelp'], exact: true }))
+      .toHaveAttribute('href', new RegExp('^/' + lang + '/docs/(?:\\?|$)'));
+    return;
+  }
+  await expect(section).toHaveAttribute('data-review-setup', '');
+  await expect(section.getByText(t['phase.mockNotice'], { exact: true })).toBeVisible();
+  await expect(section.locator('.setup-title').getByRole('link', { name: t['phase.seeGuide'], exact: true }))
+    .toHaveAttribute('href', new RegExp('^/' + lang + '/docs/.*#guides$'));
+  const list = section.locator('ol');
+  await expect(list).toHaveRole('list');
+  const items = list.getByRole('listitem');
+  await expect(items).toHaveCount(3);
+  for (const [index, key] of (['mockChoose', 'mockPreview', 'mockStop'] as const).entries()) {
+    const item = items.nth(index);
+    await expect(item).toHaveAttribute('id', 'step-' + (index + 1));
+    await expect(item.getByRole('heading', { level: 3 })).toHaveAccessibleName(t[`phase.${key}` as const]);
+    await expect(item.locator('p')).toHaveText(t[`phase.${key}Body` as const]);
+  }
+  await expect(section.locator('.setup-result')).toHaveCount(1);
+  await expect(section.locator('.setup-result ' + result)).toHaveCount(1);
+  await expect(section.locator('figure')).toHaveCount(1);
+}
+
+async function currentResultSrc(page: Page, os: OS) {
+  const src = await page.locator(result + ' img.wallpaper').getAttribute('data-' + os);
+  expect(Boolean(src), os + ' applied source eligibility').toBe(resultSourceAllowed(os));
+  return src ? new URL(src, page.url()).href : null;
+}
+
+async function resultView(page: Page, lang: Lang, os: OS, failed = false) {
+  const scene = page.locator(result);
+  const wanted = await currentResultSrc(page, os);
+  await center(scene);
+  await expect(scene).not.toHaveAttribute('data-pending');
+  await expect(scene).toHaveAttribute('data-picture', os);
+  const recovery = page.locator(instructions + ' .setup-result .setup-recovery');
+  const { t } = copy(lang);
+  if (wanted && !failed) {
+    await expect(scene).toHaveAttribute('data-ready', os);
+    await expect.poll(() => scene.locator('img.wallpaper').evaluate((img: HTMLImageElement) =>
+      img.complete && img.naturalWidth > 0 ? img.currentSrc : '')).toBe(wanted);
+    await expect(recovery).toBeHidden();
+    const label = scene.locator('figcaption [data-for=' + os + ']');
+    await expect(label).toBeVisible();
+    await expect(label).toHaveText(t('simulation', os));
+    await expect(scene.locator('img.wallpaper')).toHaveAttribute('alt', t('applied', os));
+  } else {
+    await expect(scene.locator('img.wallpaper')).toBeHidden();
+    await expect(recovery).toBeVisible();
+    const confirmation = recovery.locator('[data-for=' + os + ']');
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation).toHaveText(t(os === 'android' ? 'androidCheck' : 'windowsCheck'));
+    await expect(recovery.getByRole('link')).toHaveAttribute('href',
+      new RegExp('^/' + lang + '/docs/(?:\\?|$)'));
+  }
+}
+
+async function closingState(page: Page, lang: Lang, os: OS) {
+  const { t } = copy(lang);
+  const section = page.locator(closing);
+  const price = section.getByRole('heading', { level: 2 });
+  const link = page.locator(closingLink);
+  await expect(price).toHaveAccessibleName(t('price'));
+  await expect(section.getByText(t('availability'), { exact: true })).toBeVisible();
+  await expect(section.locator('#cost-status h3')).toHaveAccessibleName(names[os]);
+  await expect(section.locator('#cost-status p')).toHaveText(t('shortPending'));
+  await expect(link).toHaveAccessibleName(t('closingDownload', os));
+  await expect(link).toHaveAttribute('aria-describedby', 'cost-status');
+  await expect(link).not.toHaveAttribute('download');
+  const opening = page.locator('#wallpaper_intro .action-bar a[data-download]');
+  const href = '/' + lang + '/download/?platform=' + os;
+  await expect(opening).toHaveAttribute('href', href);
+  await expect(link).toHaveAttribute('href', href);
+  expect(await price.evaluate(el => !!(el.compareDocumentPosition(
+    document.querySelector('#cost_and_download [data-closing-download]')!) &
+    Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  return link;
+}
+
+async function followClosing(page: Page, link: Locator, lang: Lang, os: OS) {
+  await center(link);
+  await page.keyboard.press('Tab');
+  await link.focus();
+  await expect(link).toBeFocused();
+  if (page.viewportSize()!.width < 760) await keyboardClearance(link);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp('/' + lang + '/download/\\?platform=' + os + '$'));
+  await expect(page.locator('html')).toHaveAttribute('data-os', os);
+  await expect(page.locator('main h1')).toBeVisible();
+}
+
+
+async function setupLayout(page: Page, checkOrder: boolean) {
+  expect(await page.evaluate(checkOrder => {
+    const root = document.documentElement;
+    const issues: string[] = [];
+    if (root.scrollWidth > root.clientWidth + 1) issues.push('page overflows horizontally');
+    const setup = document.querySelector('#wallpaper_setup')!;
+    const figure = setup.querySelector('.setup-result');
+    const list = setup.querySelector('ol');
+    if (checkOrder && figure && list) {
+      const image = figure.getBoundingClientRect();
+      const steps = list.getBoundingClientRect();
+      if (innerWidth <= 760 && image.top < steps.bottom - 1) issues.push('result precedes step three');
+      if (innerWidth >= 1200 && (image.left < steps.right - 1 || image.top >= steps.bottom))
+        issues.push('result not beside steps');
+    }
+    for (const el of document.querySelectorAll(
+      '#wallpaper_setup :is(h2,h3,p,a,figcaption), #cost_and_download :is(h2,h3,p,a)')) {
+      if (!el.getClientRects().length || getComputedStyle(el).visibility !== 'visible') continue;
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      const tag = el.tagName + ' ' + (el.textContent ?? '').trim().slice(0, 50);
+      if (box.left < -1 || box.right > root.clientWidth + 1 ||
+          (el.clientWidth && el.scrollWidth > el.clientWidth + 1)) issues.push('text overflow: ' + tag);
+      if (style.overflowY !== 'visible' && el.clientHeight && el.scrollHeight > el.clientHeight + 1)
+        issues.push('text clipped: ' + tag);
+    }
+    for (const li of setup.querySelectorAll('ol > li')) {
+      const h3 = li.querySelector('h3')!.getBoundingClientRect();
+      const detail = li.querySelector('p')!.getBoundingClientRect();
+      if (h3.bottom > detail.top + 1 || detail.bottom > li.getBoundingClientRect().bottom + 1)
+        issues.push('step explanation detached: ' + li.id);
+    }
+    return issues;
+  }, checkOrder)).toEqual([]);
+}
+
+for (const lang of ['en', 'vi'] as const) {
+  test('S.populated S.zero-one-many A17 A18: direct setup and truthful closing route · ' + lang,
+    async ({ page }, info) => {
+      const os = lang === 'en' ? 'android' : 'windows';
+      const opposite = os === 'android' ? 'windows' : 'android';
+      const watchStatic = noPlayback(page);
+      await page.setViewportSize(viewport(profile(info.project.name)));
+      await page.emulateMedia({ reducedMotion: lang === 'en' ? 'reduce' : 'no-preference' });
+      await open(page, lang, os, instructions);
+      await expect(page.locator(instructions)).toBeInViewport();
+      await expect(page.locator(instructions + ' h2')).toBeVisible();
+      await setupContent(page, lang);
+      if (review) await resultView(page, lang, os);
+      await setupLayout(page, true);
+      await closingState(page, lang, os);
+      await choose(page, opposite);
+      await setupContent(page, lang);
+      if (review) await resultView(page, lang, opposite);
+      const link = await closingState(page, lang, opposite);
+      await watchStatic();
+      await followClosing(page, link, lang, opposite);
+    });
+
+  test('S.loading S.error: pending and failed setup result leave steps, Help and Download usable · ' + lang,
+    async ({ page }, info) => {
+      const os = lang === 'en' ? 'android' : 'windows';
+      const opposite = os === 'android' ? 'windows' : 'android';
+      const watchStatic = noPlayback(page);
+      await page.setViewportSize(viewport(profile(info.project.name)));
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await open(page, lang, os, instructions);
+      const first = review ? await currentResultSrc(page, os) : null;
+      const costY = () => page.locator(closing).evaluate(el => el.getBoundingClientRect().top + scrollY);
+      if (first) {
+        let permit = () => {};
+        const gate = new Promise<void>(resolve => { permit = resolve; });
+        let held = 0;
+        await page.route(first, async route => { held++; await gate; await route.continue(); });
+        try {
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          await center(page.locator(result));
+          await expect.poll(() => held).toBeGreaterThan(0);
+          await expect(page.locator(result)).toHaveAttribute('aria-busy', 'true');
+          await setupContent(page, lang);
+          for (const index of [1, 2, 3]) await center(page.locator('#step-' + index));
+          const reserved = await costY();
+          await closingState(page, lang, os);
+          permit();
+          await resultView(page, lang, os);
+          expect(Math.abs(await costY() - reserved), 'closing action does not jump on decode').toBeLessThan(2);
+        } finally { permit(); }
+      } else {
+        await setupContent(page, lang);
+        if (review) await resultView(page, lang, os);
+      }
+
+      const denied = review ? await currentResultSrc(page, opposite) : null;
+      let blocked = 0;
+      if (denied) await page.route(denied, route => { blocked++; return route.abort(); });
+      await choose(page, opposite);
+      if (review) await resultView(page, lang, opposite, true);
+      if (denied) expect(blocked, 'actual selected-OS result request failed').toBeGreaterThan(0);
+      await setupContent(page, lang);
+      const link = await closingState(page, lang, opposite);
+      await watchStatic();
+      await followClosing(page, link, lang, opposite);
+    });
+}
+
+test('S.long-text: expanded localized setup and pricing copy stays in reading order', async ({ page }, info) => {
+  await page.setViewportSize(viewport(profile(info.project.name)));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const lang of ['en', 'vi'] as const) {
+    const os = lang === 'en' ? 'android' : 'windows';
+    await open(page, lang, os, instructions);
+    await setupContent(page, lang);
+    if (review) await resultView(page, lang, os);
+    const link = await closingState(page, lang, os);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+      const nodes = document.querySelectorAll(
+        '#wallpaper_setup li :is(h3,p), #wallpaper_setup .setup-waiting > .lead, #cost_and_download > :is(h2,p)');
+      for (const node of nodes) {
+        const base = node.textContent?.trim();
+        if (base) node.append(' ' + base + ' ' + base);
+      }
+    });
+    if (review) {
+      for (const i of [1, 2, 3]) await center(page.locator('#step-' + i + ' h3'));
+    } else {
+      await center(page.locator(instructions + ' .setup-waiting > .lead'));
+    }
+    await setupLayout(page, false);
+    await followClosing(page, link, lang, os);
+  }
+});

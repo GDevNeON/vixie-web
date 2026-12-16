@@ -80,6 +80,10 @@ const registry = {
   A12: `.scene .launcher, .scene .launcher > span, .scene .launcher > span > img,
     .scene .pointer, .scene .pointer .glyph, .scene .chat-shape, .scene .chat-shape .glyph`,
   A15: '.scene .image-fallback p, .scene .image-fallback [data-description]',
+  A20: '.help, .help :is(h1, h2, details, summary, .glyph, p, a), .reading :is(h1, h2, p)',
+  A21: '#site_footer, #site_footer :is(h2, h3, a, .support, .legal, .signature, .wordmark)',
+  A17: '#wallpaper_setup :is(h2, .setup-title, ol, li, h3, li p, a, .setup-result, .lead)',
+  A18: '#cost_and_download > :is(.label, h2, p, .cost-row), #cost_and_download [data-closing-download]',
 } as const
 
 const installed = new WeakMap<Document, () => void>()
@@ -87,7 +91,12 @@ const installed = new WeakMap<Document, () => void>()
 export function installReferenceReveals(resuming = false, root = document) {
   installed.get(root)?.()
   for (const [owner, selector] of Object.entries(registry)) {
-    root.querySelectorAll<HTMLElement>(selector).forEach(el => { el.dataset.motionOwner = owner })
+    root.querySelectorAll<HTMLElement>(selector).forEach(el => {
+      // Keep component-level owners when a shared cue also targets a surface.
+      const names = new Set((el.dataset.motionOwner ?? '').split(/\s+/).filter(Boolean))
+      for (const name of owner.split(' ')) names.add(name)
+      el.dataset.motionOwner = [...names].join(' ')
+    })
   }
 
   const abort = new AbortController()
@@ -96,10 +105,11 @@ export function installReferenceReveals(resuming = false, root = document) {
   const edges = [...root.querySelectorAll<HTMLElement>(edgeSelector)]
   // A sliver of empty leading paper in the first viewport is not the
   // beginning of the response. Observe the heading at its real position.
-  const edgeAnchor = (section: HTMLElement) =>
-    section.matches('#companion_response,#device_comparison')
-      ? section.querySelector<HTMLElement>(':scope > h2') ?? section
-      : section
+  const edgeAnchor = (section: HTMLElement) => {
+    if (section.id === 'cost_and_download') return section.querySelector<HTMLElement>('.cost-row') ?? section
+    if (section.id === 'wallpaper_setup') return section.querySelector<HTMLElement>('ol') ?? section.querySelector<HTMLElement>('h2') ?? section
+    return section.querySelector<HTMLElement>(':scope > h2') ?? section
+  }
   const hero = root.querySelector<HTMLElement>('#wallpaper_intro.hero')
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
   const restore = resuming || navigation?.type === 'back_forward' || navigation?.type === 'reload' || !!location.hash
@@ -156,6 +166,31 @@ export function installReferenceReveals(resuming = false, root = document) {
     }
   }
 
+  // A reading cue, not an entrance. A one-pixel observation band follows
+  // the setup steps through both scroll directions, including reduced mode.
+  const steps = [...root.querySelectorAll<HTMLElement>('#wallpaper_setup .setup-steps > li')]
+  let stepObserver: IntersectionObserver | undefined
+  if (steps.length && typeof IntersectionObserver === 'function') {
+    const watch = () => {
+      stepObserver?.disconnect()
+      const line = Math.floor(innerHeight * .35)
+      const after = Math.max(0, innerHeight - line - 1)
+      const active = new Set<Element>()
+      stepObserver = new IntersectionObserver((entries, current) => {
+        if (signal.aborted || current !== stepObserver) return
+        for (const entry of entries) {
+          if (entry.isIntersecting) active.add(entry.target)
+          else active.delete(entry.target)
+        }
+        const step = steps.find(item => active.has(item))
+        for (const item of steps) item.toggleAttribute('data-step-current', item === step)
+      }, { rootMargin: `-${line}px 0px -${after}px` })
+      for (const item of steps) stepObserver.observe(item)
+    }
+    watch()
+    window.addEventListener('resize', watch, { signal })
+  }
+
   // A section is consumed on entry, even if entry was instantaneous. Neither
   // reverse scrolling nor switching back to normal motion can replay it.
   const observer = typeof IntersectionObserver === 'function'
@@ -166,7 +201,13 @@ export function installReferenceReveals(resuming = false, root = document) {
           if (!section || section.dataset.revealPlayed || !entry.isIntersecting) continue
           consume(section)
           if (entry.boundingClientRect.top < 0 || section.contains(root.activeElement)) continue
-          play(section, 'edge-' + section.id, 'scaleX(0)', 0, 180, '::before')
+          const line = section.id === 'cost_and_download' ? edgeAnchor(section) : section
+          play(line, 'edge-' + section.id, 'scaleX(0)', 0, 180, '::before')
+          if (section.id === 'wallpaper_setup') {
+            section.querySelectorAll<HTMLElement>('ol > li').forEach((step, i) => {
+              play(step, 'setup-' + i, 'scaleX(0)', 80 * i, 180, '::before')
+            })
+          }
           if (section.id === 'companion_response' || section.id === 'device_comparison') {
             const title = section.querySelector<HTMLElement>(':scope > h2')
             if (title) play(title, 'title-' + section.id, 'scaleX(0)', 0, 180, '::after')
@@ -195,6 +236,15 @@ export function installReferenceReveals(resuming = false, root = document) {
 
   const readY = restore ? Math.max(scrollY, history.state?.readY ?? 0) : scrollY
   consumeThrough(readY + innerHeight)
+  // The native fragment jump may land after the first observer delivery.
+  // Resolve by ID only; never wait for scroll to reveal a direct destination.
+  const target = root.getElementById(location.hash.slice(1))?.closest<HTMLElement>(edgeSelector)
+  if (target) {
+    for (const section of edges) {
+      if (!section.dataset.revealPlayed) consume(section)
+      if (section === target) break
+    }
+  }
   for (const section of edges) {
     if (section.dataset.revealPlayed) continue
     if (observer) observer.observe(edgeAnchor(section))
@@ -244,6 +294,7 @@ export function installReferenceReveals(resuming = false, root = document) {
     if (signal.aborted) return
     abort.abort()
     observer?.disconnect()
+    stepObserver?.disconnect()
     settle()
     installed.delete(root)
   }

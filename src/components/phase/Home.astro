@@ -61,35 +61,44 @@ const playback=['load','loading','cancel','preparing','ready','play','stop','res
   </div>
   <a class="secondary" href="#wallpaper_setup" data-motion-owner="A16">{t('setupLink')}<Icon name="arrow-down"/></a>
 </section>
-<section id="wallpaper_setup" class:list={{instructions:showSetup}}
-  data-setup-state={state} data-review-setup={state === 'review' ? '' : undefined}>
-  {showSetup ? <Fragment>
-    <div class="setup-title">
-      {state === 'review' && <p class="label" style="margin-block-end:var(--space-4)">{t('mockNotice')}</p>}
-      <h2>{t(state === 'review' ? 'mockTitle' : 'setup')}</h2>
-      <a class="primary" href={link.guides}>{t('seeGuide')}<Icon name="arrow-up-right"/></a>
+<section id="wallpaper_setup" class:list={{instructions:showSetup}} aria-labelledby="setup-heading"
+  data-motion-owner="A17" data-setup-state={state} data-review-setup={state === 'review' ? '' : undefined}>
+  {showSetup ? <div class="setup-layout">
+    <div class="setup-title" data-motion-owner="A17">
+      {state === 'review' && <p class="label setup-notice" data-motion-owner="A17">{t('mockNotice')}</p>}
+      <h2 id="setup-heading" data-motion-owner="A17">{t(state === 'review' ? 'mockTitle' : 'setup')}</h2>
+      <a class="primary" href={link.guides} data-motion-owner="A17">{t('seeGuide')}<Icon name="arrow-up-right"/></a>
     </div>
-    <ol>
-      {steps.map(([title,body],i)=><li class="card" data-reveal="rise" data-order={i} id={'step-'+(i+1)}>
-        <span class="number" aria-hidden="true">{i+1}</span>
-        <h3>{t(title)}</h3>
-        <p>{body ? t(body) : <><span data-for="android">{t('androidCheck')}</span><span data-for="windows">{t('windowsCheck')}</span></>}</p>
+    <ol class="setup-steps" data-motion-owner="A17">
+      {steps.map(([title,body],i)=><li data-reveal="rise" data-order={i} id={'step-'+(i+1)} data-motion-owner="A17">
+        <h3 data-motion-owner="A17">{t(title)}</h3>
+        <p data-motion-owner="A17">{body ? t(body) : <><span data-for="android">{t('androidCheck')}</span><span data-for="windows">{t('windowsCheck')}</span></>}</p>
       </li>)}
     </ol>
-    <div data-reveal="slide"><Scene lang={lang} kind="wallpaper_applied"/></div>
-  </Fragment> : <Fragment>
-    <h2>{t(state === 'partial' ? 'setupShort' : 'waiting')}</h2>
-    <p class="lead">{t(state === 'partial' ? 'guideWait' : 'waitBody')}</p>
-    <a class="secondary" href={link.help}>{t('openHelp')}<Icon name="arrow-right"/></a>
-  </Fragment>}
+    <div class="setup-result" data-reveal="slide" data-motion-owner="A17">
+      <Scene lang={lang} kind="wallpaper_applied"/>
+      <div class="setup-recovery" data-motion-owner="A17">
+        {state === 'review' && <p data-motion-owner="A17">{t('mockStopBody')}</p>}
+        <p data-motion-owner="A17">{platforms.map(os=><span data-for={os}>{t(os === 'android' ? 'androidCheck' : 'windowsCheck')}</span>)}</p>
+        <a class="secondary" href={link.help} data-motion-owner="A17">{t('openHelp')}<Icon name="arrow-right"/></a>
+      </div>
+    </div>
+  </div> : <div class="setup-waiting" data-motion-owner="A17">
+    <h2 id="setup-heading" data-motion-owner="A17">{t(state === 'partial' ? 'setupShort' : 'waiting')}</h2>
+    <p class="lead" data-motion-owner="A17">{t(state === 'partial' ? 'guideWait' : 'waitBody')}</p>
+    <a class="secondary" href={link.help} data-motion-owner="A17">{t('openHelp')}<Icon name="arrow-right"/></a>
+  </div>}
 </section>
-<section id="cost_and_download">
-  <span class="label">{t('cost')}</span>
-  <h2>{t('price')}</h2>
-  <p>{t('availability')}</p>
-  <div class="cost-row">
-    <a class="secondary" data-reveal="rise" data-download href={link.download} aria-describedby="cost-status">{t('download')}<Icon name="arrow-right"/></a>
-    <div id="cost-status" data-reveal="rise">
+<section id="cost_and_download" aria-labelledby="cost-heading" data-motion-owner="A18">
+  <span class="label" data-motion-owner="A18">{t('cost')}</span>
+  <h2 id="cost-heading" data-motion-owner="A18">{t('price')}</h2>
+  <p data-motion-owner="A18">{t('availability')}</p>
+  <div class="cost-row" data-motion-owner="A18">
+    <a class="secondary" data-reveal="rise" data-download data-closing-download data-motion-owner="A18"
+      href={link.download} aria-describedby="cost-status">
+      {platforms.map(os=><span data-for={os} data-motion-owner="A18">{t('closingDownload',os)}</span>)}<Icon name="arrow-right"/>
+    </a>
+    <div id="cost-status" data-reveal="rise" data-motion-owner="A10 A18">
       <h3>{platforms.map(os=><span data-for={os}>{devices[os]}</span>)}</h3>
       <p class="label">{t('shortPending')}</p>
     </div>
