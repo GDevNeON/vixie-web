@@ -379,8 +379,10 @@ function preserveFocusBelow(scene: HTMLElement) {
       !bar.classList.contains('docked') || sheet.open || bar.contains(target)) return
   const rect = target.getBoundingClientRect()
   if (rect.top >= bar.getBoundingClientRect().top || rect.bottom <= 0) return
+  const initialScrollY = scrollY
   requestAnimationFrame(() => {
-    if (document.activeElement === target) clearBottom(target, true)
+    // Keep focus visible after a layout shift, not after a separate scroll.
+    if (document.activeElement === target && Math.abs(scrollY - initialScrollY) <= 1) clearBottom(target, true)
   })
 }
 function showFallback(img:HTMLImageElement,os:Platform){
@@ -513,9 +515,57 @@ let measureSlot = false
 let lastAction: HTMLElement | null = null
 let lastBarWidth = 0
 let compactShell = phone.matches
+// Native End resolves its target before the first docking frame adds the
+// bottom inset. Keep that original target for this one keyboard gesture.
+let endArrival: { event: KeyboardEvent; oldBottom: number; until: number; newBottom?: number } | undefined
+function clearEndArrival() { endArrival = undefined }
+function ordinaryViewport() {
+  const view = window.visualViewport
+  return !view || (view.scale === 1 && Math.abs(view.height - innerHeight) <= 1 && Math.abs(view.offsetTop) <= 1)
+}
+document.addEventListener('keydown', event => {
+  clearEndArrival()
+  if (event.key !== 'End' || !event.isTrusted || event.defaultPrevented || event.repeat ||
+      event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !phone.matches ||
+      document.hidden || sheet.open || bar.classList.contains('docked') || !ordinaryViewport()) return
+  const target = event.target
+  if (!(target instanceof HTMLElement) || target.isContentEditable ||
+      target.closest('input,textarea,select,dialog,[role="slider"],[role="listbox"],[role="menu"]')) return
+  const oldBottom = root.scrollHeight - innerHeight
+  if (oldBottom > scrollY + 1) endArrival = { event, oldBottom, until: performance.now() + 1250 }
+})
+function finishEndArrival() {
+  const arrival = endArrival
+  if (!arrival) return false
+  if (arrival.event.defaultPrevented || performance.now() > arrival.until || document.hidden ||
+      sheet.open || !phone.matches || !ordinaryViewport()) {
+    clearEndArrival()
+    return false
+  }
+  if (arrival.newBottom === undefined || !bar.classList.contains('docked')) return false
+  const bottom = root.scrollHeight - innerHeight
+  if (Math.abs(bottom - arrival.newBottom) > 1) {
+    clearEndArrival()
+    return false
+  }
+  if (Math.abs(scrollY - arrival.oldBottom) > 1) return false
+  clearEndArrival()
+  scrollTo({ top: bottom, behavior: 'instant' })
+  return true
+}
 document.addEventListener('pointerdown', event => {
+  clearEndArrival()
   if (!(event.target instanceof Element) || !event.target.closest('.action-bar,.mast .utilities')) lastAction = null
 }, { capture:true })
+document.addEventListener('wheel', clearEndArrival, { capture:true, passive:true })
+document.addEventListener('touchstart', clearEndArrival, { capture:true, passive:true })
+document.addEventListener('scrollend', () => {
+  if (endArrival) finishEndArrival()
+  clearEndArrival()
+}, { passive:true })
+document.addEventListener('visibilitychange', clearEndArrival)
+addEventListener('hashchange', clearEndArrival)
+addEventListener('pagehide', clearEndArrival)
 function scheduleDock(forceMeasure = false) {
   measureSlot ||= forceMeasure
   if (scheduledDock) return
@@ -541,7 +591,8 @@ function dock() {
   }
   const rect = slot.getBoundingClientRect()
   const fixed = phone.matches && rect.bottom <= 0
-  const atEnd = fixed && scrollY + innerHeight >= document.documentElement.scrollHeight - 1
+  const bottomBeforeInset = root.scrollHeight - innerHeight
+  const atEnd = fixed && scrollY >= bottomBeforeInset - 1
   if (fixed && (!wasDocked || reflow)) slot.style.minHeight = Math.ceil(rect.height) + 'px'
   if (!fixed) slot.style.removeProperty('min-height')
   bar.classList.toggle('docked', fixed)
@@ -555,10 +606,19 @@ function dock() {
   const insetChanged = root.style.getPropertyValue('--dock') !== inset + 'px'
   if (insetChanged) {
     root.style.setProperty('--dock', inset + 'px')
-    // A single End key or fast swipe should reach the actual bottom even if
-    // this is the first frame in which the row becomes fixed.
-    if (atEnd && !sheet.open) scrollTo(0, document.documentElement.scrollHeight)
+    // Preserve an already reached end when the measured inset changes.
+    if (atEnd && !sheet.open) {
+      clearEndArrival()
+      scrollTo(0, root.scrollHeight)
+    } else if (endArrival && !wasDocked && fixed) {
+      const nextBottom = root.scrollHeight - innerHeight
+      const gain = nextBottom - endArrival.oldBottom
+      if (!keyboard && Math.abs(bottomBeforeInset - endArrival.oldBottom) <= 1 &&
+          gain > 0 && Math.abs(gain - inset) <= 2) endArrival.newBottom = nextBottom
+      else clearEndArrival()
+    }
   }
+  const completedEnd = finishEndArrival()
 
   if (!sheet.open && active && breakpointChanged && active.closest('.action-bar,.mast .utilities')) {
     // A docked control may become inline far above the viewport, or move
@@ -571,7 +631,7 @@ function dock() {
       if (next) restoreShellFocus(next)
     }
   }
-  if (active && fixed && insetChanged && !atEnd) clearBottom(active)
+  if (active && fixed && insetChanged && !atEnd && !completedEnd) clearBottom(active)
   if (wasDocked === fixed) return
   reveals?.settle(bar)
   dockMotion?.cancel()
@@ -594,8 +654,11 @@ function clearBottom(target: HTMLElement, shifted = false) {
 }
 reduced.addEventListener('jump', cancelFeedback)
 addEventListener('scroll', () => scheduleDock(), { passive:true })
-addEventListener('resize', () => scheduleDock(true))
-window.visualViewport?.addEventListener('resize', () => scheduleDock(true))
+addEventListener('resize', () => { clearEndArrival(); scheduleDock(true) })
+window.visualViewport?.addEventListener('resize', () => {
+  if (!ordinaryViewport()) clearEndArrival()
+  scheduleDock(true)
+})
 window.visualViewport?.addEventListener('scroll', () => scheduleDock())
 if (typeof ResizeObserver === 'function') {
   const observer = new ResizeObserver(() => scheduleDock())
@@ -604,6 +667,7 @@ if (typeof ResizeObserver === 'function') {
 }
 document.fonts?.ready.then(() => scheduleDock(true))
 document.addEventListener('focusin', event => {
+  clearEndArrival()
   const target = event.target
   if (!(target instanceof HTMLElement)) return
   lastAction = target.closest('.action-bar,.mast .utilities') ? target : null

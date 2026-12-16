@@ -405,13 +405,22 @@ h1 { font-size: 2rem; line-height: 1.1; letter-spacing: -.035em; text-wrap: bala
 }
 #pilot-replay[data-reserved] { visibility: hidden; }
 #pilot-controls label { display: flex; min-height: 48px; align-items: center; gap: 8px; }
-#pilot-frame { flex: none; }
+#pilot-frame { flex: 0 1 auto; min-inline-size: 0; }
 #pilot-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
-#pilot-seek { min-width: 0; width: min(32vw, 260px); accent-color: var(--blue); }
+#pilot-seek {
+  min-inline-size: 48px;
+  min-block-size: 48px;
+  width: min(32vw, 260px);
+  accent-color: var(--blue);
+}
 #pilot-status { min-height: 1.5em; color: var(--soft); margin-block: 12px 8px; }
 @media (max-width: 760px) {
   #pilot-controls { grid-template-columns: repeat(3,minmax(0,1fr)); max-width: 480px; }
   #pilot-controls > label { grid-column: span 2; }
+}
+@media (max-width: 430px) {
+  #pilot-hint { font-size: 13px; min-block-size: 1lh; }
+  #pilot-count { font-size: .9em; }
 }
 @media (max-width: 560px) {
   #pilot-variants { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }

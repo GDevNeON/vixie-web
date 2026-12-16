@@ -636,7 +636,44 @@ async function checkPlayerControlLayout(page,origin) {
     const next = page.locator('#pilot-next');
     const stage = page.locator('#capture');
     const liveCue = page.locator('#pilot-live-cue');
-    assert.equal(await stage.getAttribute('data-frame'),'0');
+    const output = page.locator('#pilot-count');
+    const hint = page.locator('#pilot-hint');
+    assert.equal(await page.locator('#pilot-frame').textContent(),c.position);
+    assert.equal(await seek.getAttribute('min'),'0');
+    assert.equal(await seek.getAttribute('max'),'464');
+    assert.equal(await seek.evaluate(input => input.step || '1'),'1');
+    assert.ok(rest[4][2]>=48 && rest[4][3]>=48,tag+' native scrubber is a full 48px target');
+    const format = number => locale === 'vi' ? number.replace('.',',') : number;
+    const assertPosition = async (frame,elapsed,seconds) => {
+      assert.equal(await stage.getAttribute('data-frame'),String(frame),tag+' exact seek');
+      assert.equal(await seek.inputValue(),String(frame));
+      assert.equal(await output.textContent(),elapsed+' / 00:15');
+      const accessible = locale === 'en'
+        ? format(seconds)+' seconds of 15.50 seconds; frame '+frame+', last frame 464'
+        : format(seconds)+' giây trên 15,50 giây; khung hình '+frame+', khung cuối 464';
+      assert.equal(await seek.getAttribute('aria-valuetext'),accessible);
+    };
+    await assertPosition(0,'00:00','0.00');
+    for (const [frame,elapsed,seconds] of [
+      [29,'00:00','0.97'],[30,'00:01','1.00'],[203,'00:06','6.77'],[464,'00:15','15.47'],
+    ]) {
+      await page.evaluate(frame => window.tutorial.seek(frame),frame);
+      await assertPosition(frame,elapsed,seconds);
+      await stable('elapsed position '+frame);
+    }
+    await seek.press('Home');
+    await seek.press('ArrowRight');
+    await assertPosition(1,'00:00','0.03');
+    await seek.press('ArrowLeft');
+    await assertPosition(0,'00:00','0.00');
+    await seek.press('End');
+    await assertPosition(464,'00:15','15.47');
+    await seek.press('Home');
+    await assertPosition(0,'00:00','0.00');
+    const compactHint = () => hint.evaluate(el =>
+      el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight)+1);
+    assert.equal(await hint.textContent(),c.inert);
+    assert.ok(await compactHint(),tag+' normal hint fits one readable line');
     assert.ok(await replay.isHidden() && await replay.isDisabled());
     assert.ok(rest[3][2]>=48 && rest[3][3]>=48,tag+' reserves the Replay slot');
     assert.ok(await liveCue.isHidden(),tag+' no duplicate cue in the normal panel');
@@ -678,6 +715,9 @@ async function checkPlayerControlLayout(page,origin) {
     };
     await page.emulateMedia({reducedMotion:'reduce'});
     await waitMotion(true,c.restart);
+    assert.equal(await hint.textContent(),c.static);
+    assert.ok(await compactHint(),tag+' reduced-motion hint fits one line');
+    assert.ok(await page.locator('#pilot-inspect-chip').isVisible(),tag+' reduced motion still clearly labeled as simulation');
     assert.ok(await seek.evaluate(input => document.activeElement===input),tag+' preference change moves focus away from disabled playback');
     await holds('switch to reduced mid-play');
     await stable('reduced');
@@ -704,7 +744,7 @@ async function checkPlayerControlLayout(page,origin) {
     assert.ok(await liveCue.isHidden());
     await stable('return to overview');
   }
-  console.log('PASS 320/390 player controls in EN/VI: balanced links, live playback, stable placement and focus handoffs.');
+  console.log('PASS 320/390 player controls in EN/VI: elapsed time, precise seek, stable placement and focus handoffs.');
 }
 
 async function checkReciprocalLinks(page,origin) {

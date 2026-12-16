@@ -809,3 +809,131 @@ test('S.long-text: expanded localized setup and pricing copy stays in reading or
     await followClosing(page, link, lang, os);
   }
 });
+
+
+for (const lang of ['en', 'vi'] as const) {
+  test('A16 A17: late opening decode cannot pull a reader back from setup · ' + lang, async ({ page }) => {
+    const from = lang === 'vi' ? 'windows' : 'android';
+    const to = from === 'windows' ? 'android' : 'windows';
+    const watchStatic = noPlayback(page);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, lang, from, instructions);
+    await setupContent(page, lang);
+    const scene = page.locator(result);
+    const landing = review ? result : instructions + ' h2';
+    if (review) await resultView(page, lang, from);
+
+    const applied = review ? await currentResultSrc(page, to) : null;
+    let failures = 0;
+    if (applied) {
+      await page.route(applied, route => { failures++; return route.abort(); });
+    }
+
+    const heroSelector = 'figure.opening';
+    const opening = page.locator(heroSelector);
+    const picture = opening.locator('img.wallpaper');
+    if (await picture.getAttribute('data-' + from)) await expect(opening).toHaveAttribute('data-ready', from);
+    const raw = await picture.getAttribute('data-' + to);
+    const incoming = raw ? new URL(raw, page.url()).href : null;
+    if (!review) {
+      expect(incoming).toBeNull();
+      await expect(picture).not.toHaveAttribute('data-' + from, /\S/);
+      await expect(scene).toHaveCount(0);
+    }
+    let requests = 0;
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    if (incoming) await page.route(incoming, async route => {
+      requests++;
+      await gate;
+      await route.continue();
+    });
+
+    const previous = radio(page, from);
+    const chosen = radio(page, to);
+    await page.keyboard.press('Tab');
+    await center(previous.locator('..'));
+    await previous.focus();
+    await expect(page.locator('.hero .action-bar.docked')).toBeVisible();
+    await keyboardClearance(previous);
+
+    // Observe the genuine derivative commit, so the reader's independent
+    // scroll happens between the app scheduling and running focus correction.
+    // A withheld opening commits its textual fallback instead of a decode.
+    const watch = await page.evaluateHandle(({ heroSelector, landing, to, loaded }) => {
+      const hero = document.querySelector(heroSelector)!;
+      const destination = document.querySelector(landing)!;
+      const radio = document.querySelector('input[name=compare][value=' + to + ']')!;
+      const label = radio.closest('label')!;
+      const dock = document.querySelector('.hero .action-bar')!;
+      const sample = () => {
+        const rect = destination.getBoundingClientRect();
+        return {
+          y: scrollY,
+          visible: rect.bottom > 0 && rect.top < dock.getBoundingClientRect().top,
+          radioAbove: label.getBoundingClientRect().bottom < 0,
+          focused: document.activeElement === radio,
+        };
+      };
+      const state = { before: null as ReturnType<typeof sample> | null, frames: [] as ReturnType<typeof sample>[] };
+      const observer = new MutationObserver(() => {
+        const attribute = loaded ? 'data-ready' : 'data-picture';
+        if (hero.getAttribute(attribute) !== to) return;
+        observer.disconnect();
+        state.before = sample();
+        destination.scrollIntoView({ block: 'center', behavior: 'instant' });
+        state.frames.push(sample());
+        requestAnimationFrame(() => {
+          state.frames.push(sample());
+          requestAnimationFrame(() => state.frames.push(sample()));
+        });
+      });
+      observer.observe(hero, { attributes: true, attributeFilter: [loaded ? 'data-ready' : 'data-picture'] });
+      return state;
+    }, { heroSelector, landing, to, loaded: !!incoming });
+
+    try {
+      await page.keyboard.press(to === 'android' ? 'ArrowLeft' : 'ArrowRight');
+      await expect(chosen).toBeChecked();
+      if (incoming) {
+        await expect.poll(() => requests).toBeGreaterThan(0);
+        await expect(opening).toHaveAttribute('aria-busy', 'true');
+      }
+      release();
+      await expect.poll(() => watch.evaluate(state => state.frames.length)).toBe(3);
+      const { before, frames } = await watch.evaluate(state => state);
+      expect(before?.focused).toBe(true);
+      expect(before?.radioAbove).toBe(false);
+      const travel = frames[0].y - before!.y;
+      expect(travel, 'observer reaches a later section').toBeGreaterThan(200);
+      for (const frame of frames) {
+        expect(frame.focused, 'reading scroll does not move DOM focus').toBe(true);
+        expect(frame.radioAbove, 'no correction to offscreen radio').toBe(true);
+        expect(frame.visible, 'setup remains above dock').toBe(true);
+        expect(frame.y, 'no jump back to the old reading position').toBeGreaterThan(before!.y + travel / 2);
+      }
+      await expect(chosen).toBeFocused();
+      await expect(page.locator(landing)).toBeInViewport();
+      if (review) {
+        await expect(scene).not.toHaveAttribute('data-pending');
+        await expect(scene).toHaveAttribute('data-picture', to);
+        await expect(scene.locator('.image-fallback [data-description]')).toBeInViewport();
+        const confirmation = page.locator(instructions + ' .setup-recovery [data-for=' + to + ']');
+        await expect(confirmation).toBeVisible();
+        await expect(confirmation).toHaveText(copy(lang).t(to === 'android' ? 'androidCheck' : 'windowsCheck'));
+        if (applied) expect(failures).toBeGreaterThan(0);
+      } else {
+        await expect(page.locator(instructions).getByRole('link', { name: locales[lang]['phase.openHelp'] })).toBeInViewport();
+      }
+      await expect(chosen).toBeFocused();
+      await watchStatic();
+      // The safe build proves the real waiting and keyboard navigation path,
+      // not a successful decode of art that is intentionally absent.
+      if (!review) await followClosing(page, await closingState(page, lang, to), lang, to);
+    } finally {
+      release();
+      await watch.dispose();
+    }
+  });
+}

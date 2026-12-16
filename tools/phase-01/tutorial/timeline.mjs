@@ -63,7 +63,7 @@ async function mountPilot() {
   byId('pilot-credit').textContent = text.credit + '  ·  ' + buildRef.slice(0,7);
   byId('pilot-board-title').textContent = text.transcript;
   byId('pilot-crop-note').textContent = text.cropNote;
-  byId('pilot-frame').textContent = text.frame;
+  byId('pilot-frame').textContent = render ? text.frame : text.position;
   const link = (id, href, label, current = false, language) => {
     const anchor = document.createElement('a');
     anchor.href = href;
@@ -288,6 +288,15 @@ async function initPlayback({
   timeline.kill();
 
   const range = byId('pilot-seek');
+  const output = byId('pilot-count');
+  const preciseTime = render ? null : new Intl.NumberFormat(document.documentElement.lang,{
+    minimumFractionDigits:2, maximumFractionDigits:2,
+  });
+  const timeCode = frame => {
+    const seconds = Math.floor(frame/fps);
+    return [Math.floor(seconds/60),seconds%60].map(part => String(part).padStart(2,'0')).join(':');
+  };
+  const durationCode = timeCode(endFrame);
   const playButton = byId('pilot-play');
   const replay = byId('pilot-replay');
   const nextButton = byId('pilot-next');
@@ -338,9 +347,18 @@ async function initPlayback({
       }
     }
     range.value = frame;
-    range.setAttribute('aria-valuetext', text.frame + ' ' + frame + ' / 464');
-    byId('pilot-count').textContent = frameCode(frame) + ' / 464';
-    if (!render) syncControls();
+    if (render) {
+      range.setAttribute('aria-valuetext',text.frame + ' ' + frame + ' / 464');
+      output.textContent = frameCode(frame) + ' / 464';
+    } else {
+      const position = timeCode(frame) + ' / ' + durationCode;
+      if (output.textContent !== position) output.textContent = position;
+      range.setAttribute('aria-valuetext',
+        preciseTime.format(frame/fps) + ' ' + text.positionSeconds + ' ' + text.positionOf + ' ' +
+        preciseTime.format(endFrame/fps) + ' ' + text.positionSeconds + '; ' +
+        text.frame.toLowerCase() + ' ' + frame + ', ' + text.positionLastFrame + ' ' + (endFrame-1));
+      syncControls();
+    }
     return frame;
   }
 
