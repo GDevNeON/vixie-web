@@ -1,0 +1,43 @@
+---
+import Wordmark from '../cinematic-world/Wordmark.astro'
+import Icon from './Icon.astro'
+import Actions from './Actions.astro'
+import {copy,type Locale} from './content'
+interface Props {lang:Locale;home:boolean}
+const {lang,home}=Astro.props
+const {t,link,other,otherName,nav}=copy(lang)
+const target=Astro.url.pathname.replace(/^\/(en|vi)/,'/'+other)
+---
+<header class:list={['site-nav',{inside:!home}]}>
+  <div class="wrap mast">
+    <a class="logo" href={link.home} aria-label={'VixieAI · '+t('home')}><Wordmark /></a>
+    <nav class="nav-links" aria-label={t('main')}>
+      {nav.map(key=><a href={home&&key==='compare'?'#device_comparison':link[key]} class:list={{extra:key==='compare'||key==='explore'}}>{t(key)}</a>)}
+    </nav>
+    {home?<div class="utilities">
+      <a class="lang-switch" href={target} lang={other} data-language><Icon name="globe"/>{otherName}</a>
+      <button class="icon-button" type="button" data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label="Menu"><Icon name="menu"/></button>
+    </div>:<Actions lang={lang}/>}
+  </div>
+</header>
+<dialog id="sheet" aria-labelledby="menu-title">
+  <div class="sheet-body">
+    <div class="sheet-top">
+      <h2 id="menu-title">Menu</h2>
+      <button type="button" class="icon-button" aria-label={t('close')} data-close autofocus><Icon name="x"/></button>
+    </div>
+    <nav aria-label="Menu">
+      {(['home',...nav,'trouble','creator'] as const).map(key=><a href={link[key]}>{t(key)}<Icon name="arrow-up-right"/></a>)}
+    </nav>
+    <fieldset class="appearance">
+      <legend class="label">{t('appearance')}</legend>
+      {(['system','light','dark'] as const).map(value=>
+        <label><input type="radio" name="theme" value={value} checked={value==='system'} />
+          <Icon name={value==='system'?'monitor':value==='light'?'sun':'moon'}/>{t(value)}</label>)}
+    </fieldset>
+    <div class="sheet-actions">
+      <a class="primary" data-download href={link.download}><Icon name="download"/>{t('download')}</a>
+      <a class="lang-switch" data-language lang={other} href={target}><Icon name="globe"/>{otherName}</a>
+    </div>
+  </div>
+</dialog>

@@ -1,0 +1,40 @@
+---
+import SiteLayout from '@/layouts/SiteLayout.astro'
+import type {Locale} from '@/components/phase/content'
+export function getStaticPaths(){
+  return (import.meta.env.DEV || process.env.VIXIE_REVIEW==='1')
+    ? ['vi','en'].map(lang=>({params:{lang}})) : []
+}
+const lang=Astro.params.lang as Locale
+const vi=lang==='vi'
+const title=vi?'Đưa nhân vật về màn hình của bạn':'Bring a character to your screen'
+const sections=vi?[
+ ['Chọn thiết bị','Bạn muốn dùng hình nền trên điện thoại hay máy tính? Chọn Android nếu bạn chạm vào màn hình chính bằng ngón tay. Chọn Windows nếu bạn thường dùng chuột trên màn hình nền.','Khi chuyển giữa hai lựa chọn, hãy nhìn vào vị trí bàn tay bên trái nhân vật. Ngón tay bạn và con trỏ chuột đều hướng về cùng một điểm.'],
+ ['Tìm khoảng trống','Hãy hình dung các biểu tượng bạn mở mỗi ngày. Nếu chúng thường nằm ở bên trái màn hình, chọn một cảnh có khoảng trời rộng ở bên trái và khuôn mặt ở bên phải.','Trong hình mô phỏng, ngọn hải đăng giúp bạn đối chiếu vị trí của bàn tay giữa hai khung hình. Hãy nhìn cả hàng biểu tượng ở phía dưới khi xem trên điện thoại.'],
+ ['Xem trước trong Companion','Chọn một nhân vật trong Library rồi xem thử trong Companion. Quan sát xem bàn tay và ánh mắt có còn nằm trong vùng nhìn thấy khi màn hình đổi tỷ lệ hay không.','Bản xem trước giúp bạn quyết định có muốn dùng cảnh này hay không. Bạn vẫn có thể trở về Library để chọn nhân vật khác trước khi nhấn Apply.'],
+ ['Kiểm tra sau khi áp dụng','Sau khi nhấn Apply, trở về màn hình chính hoặc màn hình nền. Nhân vật cần nằm phía sau các biểu tượng ứng dụng. Đừng nhầm hình trong cửa sổ xem trước với kết quả ở bước này.','Đặt ngón tay hoặc con trỏ ở cạnh bàn tay nhân vật. Hãy để ý đôi mắt khi nhân vật thức dậy. Khi tiếp tục làm việc, bạn vẫn cần nhìn rõ những biểu tượng mình thường dùng.'],
+ ['Khi không xem được cảnh','Bạn vẫn có thể đối chiếu hai ảnh tĩnh để biết điều gì xảy ra khi chạm. Nếu kết nối bị gián đoạn, chỉ thử tải lại khi bạn sẵn sàng.','Khi cần trợ giúp, ghi lại tên nền tảng và thao tác cuối cùng bạn thực hiện. Nếu chia sẻ ảnh màn hình, hãy che thông tin cá nhân và nội dung thông báo trước.']
+]:[
+ ['Pick a device','Will you use the wallpaper on a phone or computer? Choose Android for a touch screen or Windows if you usually use a mouse on your desktop.','Look at the hand on the left of the character as you switch devices. Your fingertip and mouse pointer both approach the same point.'],
+ ['Find room for your apps','Think about the apps you open every day. If most icons are on the left, look for open sky on that side and a face on the right.','Use the lighthouse to compare the position of the hand in the two simulated frames. On a phone, check the row of icons along the bottom too.'],
+ ['Preview in Companion','Pick a character in Library and preview them in Companion. Check that the eyes and hand stay in view when the shape of the screen changes.','The preview lets you decide whether this scene works for you. You can still go back to Library and choose a different character before pressing Apply.'],
+ ['Check the result','After pressing Apply, return to your home screen or desktop. Look for the character behind your app icons. Seeing them inside the preview window is only the previous step.','Bring your finger or pointer to the edge of the character’s hand. Watch their eyes as they wake up. You should still be able to see your favorite apps when you return to work.'],
+ ['If the scene will not play','Compare the two still images to see what happens when you touch the hand. If your connection drops, wait until you are ready to try the download again.','For help, make a note of your platform and the last action you took. Cover personal details and private notifications before sharing a screenshot.']
+]
+---
+<SiteLayout lang={lang} page="reading" title={title}>
+  <section class="utility reading">
+    <p class="label">{vi?'Bài mẫu nội bộ · Hướng dẫn chưa xác minh':'Internal reading sample · Unverified instructions'}</p>
+    <h1>{title}</h1>
+    {sections.map(([name,...paragraphs],i)=><section id={'part-'+i}>
+      <h2>{name}</h2>
+      {paragraphs.map((p,j)=><p id={'paragraph-'+i+'-'+j}>{p}</p>)}
+    </section>)}
+  </section>
+</SiteLayout>
+<style>
+  .reading {max-width:65ch;margin-inline:auto;}
+  .reading section {margin-top:var(--space-7);}
+  .reading h2 {font-size:var(--text-h3);letter-spacing:normal;font-weight:600;}
+  .reading p {margin-block:var(--space-4);}
+</style>

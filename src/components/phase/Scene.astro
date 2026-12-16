@@ -1,0 +1,51 @@
+---
+import {getImage} from 'astro:assets'
+import {statSync} from 'node:fs'
+import Icon from './Icon.astro'
+import {copy,platforms,type Locale} from './content'
+interface Props {lang:Locale;kind:'wallpaper_dozing'|'contact_before'|'contact_after'|'quiet_workspace'|'wallpaper_contact'|'wallpaper_applied';hero?:boolean}
+const {lang,kind,hero}=Astro.props
+const {t,link}=copy(lang)
+const files=import.meta.glob<{default:ImageMetadata}>('../../assets/phase-01/*.webp',{eager:true})
+const isCard=kind.startsWith('contact_')||kind==='quiet_workspace'
+const data=await Promise.all(platforms.map(async os=>{
+  const name=os+'_'+kind+'.webp'
+  const source=files['../../assets/phase-01/'+name].default
+  const still=isCard?await getImage({src:source,width:840,format:'webp',quality:86}):source
+  const alt=t(kind==='wallpaper_dozing'?'dozing':kind==='quiet_workspace'?'quietAlt':kind==='wallpaper_applied'?'applied':kind==='contact_before'?'beforeAlt':os==='android'?'androidEyes':'windowsEyes',os)
+  return {src:still.src,alt,full:source.src,size:kind==='contact_after'?statSync('src/assets/phase-01/'+name).size:0}
+}))
+const [android,windows]=data
+const apps=['mail','image','globe','calendar','camera']
+---
+<figure class:list={['scene',kind,{'opening':hero,'still':isCard}]} data-scene>
+  <figcaption class="label">
+    {platforms.map(os=><span data-for={os}>{t('simulation',os)}</span>)}
+  </figcaption>
+  <div class="art">
+    <img class="wallpaper" data-entrance={hero?"art":undefined}
+      data-reveal={isCard?"media":kind==="wallpaper_contact"?"slide":undefined}
+      data-android={android.src} data-windows={windows.src} data-alt-android={android.alt} data-alt-windows={windows.alt}
+      data-full-android={kind==='contact_after'?android.full:undefined} data-full-windows={kind==='contact_after'?windows.full:undefined}
+      data-size-android={android.size||undefined} data-size-windows={windows.size||undefined}
+      loading={hero?'eager':'lazy'} fetchpriority={hero?'high':'auto'} alt={android.alt} />
+    <script is:inline>
+      {
+        const picture=document.currentScript.previousElementSibling
+        const os=document.documentElement.dataset.os
+        picture.closest('figure').dataset.picture=os
+        picture.alt=picture.getAttribute('data-alt-'+os)
+        picture.src=picture.dataset[os]
+      }
+    </script>
+    <noscript><img class="wallpaper" src={android.src} alt={android.alt}/></noscript>
+    <div class="launcher" aria-hidden="true">
+      {apps.map(name=><span><Icon app name={name}/></span>)}
+    </div>
+    {['wallpaper_contact','contact_after','contact_before'].includes(kind)&&
+      <span class="pointer" data-for="windows" aria-hidden="true"><Icon name="mouse-pointer"/></span>}
+    {kind==='wallpaper_contact'&&<span class="chat-shape" data-for="windows" aria-hidden="true"><Icon name="message-circle"/></span>}
+    {hero&&<i aria-hidden="true" class="cmyk"/>}
+  </div>
+  <p class="image-fallback" hidden>{t('imageError')} <span data-description></span> <a class="secondary" href={link.guides}>{t('seeGuide')}</a></p>
+</figure>

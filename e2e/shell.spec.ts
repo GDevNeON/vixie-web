@@ -2,29 +2,25 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Cinematic-world shell invariants (build + preview, NOT dev).
 
 test('landmarks visible on /en/', async ({ page }) => {
   await page.goto('/en/');
   for (const sel of ['header', 'main', 'footer']) {
     await expect(page.locator(sel).first()).toBeVisible();
   }
-  // nav.nav-links is the desktop navigation bar in the new site-nav header.
   await expect(page.locator('nav.nav-links').first()).toBeAttached();
 });
 
-test('nav links + pill visible on desktop', async ({ page }) => {
+test('nav links + primary action visible on desktop', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/en/');
-  // Desktop nav: "The experience", "Meet Vixie ↗", "Get Vixie ↓" pill.
   await expect(page.locator('nav.nav-links')).toBeVisible();
-  await expect(page.locator('nav.nav-links .pill')).toBeVisible();
+  await expect(page.locator('.hero .primary')).toBeVisible();
 });
 
-test('scroll progressbar advances on scroll', async ({ page }) => {
+test('native scrolling without a blocking loader', async ({ page }) => {
   await page.goto('/en/');
-  // app.js animates .progress via GSAP ScrollTrigger scaleX(0→1).
-  await expect(page.locator('.progress')).toBeAttached();
+  await expect(page.locator('.page-loader,.progress')).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.wheel(0, 1200);
   await page.waitForTimeout(1800);
@@ -39,15 +35,14 @@ test('font preloads exactly 2, zero remote font/analytics strings', async ({ pag
 });
 
 test('built HTML carries zero analytics strings (F14, V10)', async () => {
-  // Grep the STATIC output — no analytics snippet may ship.
   const dist = join(process.cwd(), 'dist');
   const files = [
     'index.html',
     '404.html',
     'en/index.html',
     'vi/index.html',
-    'en/tokens/index.html',
-    'vi/tokens/index.html',
+    'en/download/index.html',
+    'vi/download/index.html',
     'en/docs/index.html',
     'vi/docs/index.html',
     'en/404/index.html',

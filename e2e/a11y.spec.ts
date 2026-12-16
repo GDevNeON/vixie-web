@@ -4,7 +4,7 @@ import AxeBuilder from '@axe-core/playwright';
 // Cinematic-world a11y matrix.
 // skip-link: class .skip (was .skip-link), href="#main", focus style.
 
-const SAMPLES = ['/en/', '/vi/', '/en/tokens', '/vi/tokens', '/en/docs', '/vi/docs', '/en/404', '/vi/404'];
+const SAMPLES = ['/en/', '/vi/', '/en/download', '/vi/download', '/en/docs', '/vi/docs', '/en/404', '/vi/404'];
 
 for (const url of SAMPLES) {
   test(`V8: axe wcag2a+wcag2aa ${url} → 0 critical/serious`, async ({ page }) => {

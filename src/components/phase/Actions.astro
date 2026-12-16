@@ -1,0 +1,15 @@
+---
+import Icon from './Icon.astro'
+import {copy,type Locale} from './content'
+interface Props {lang:Locale;home?:boolean}
+const {lang,home}=Astro.props
+const {t,link,other,otherName}=copy(lang)
+---
+<div class="action-slot">
+  <div class="action-bar" data-entrance={home?"actions":undefined}>
+    <a class="primary" data-download href={link.download} aria-describedby={home?'availability':undefined}><Icon name="download" />{t('download')}</a>
+    {home && <a class="secondary comparison-link" href="#device_comparison">{t('compare')}<Icon name="arrow-down" /></a>}
+    <a class="lang-switch dock-language" href={Astro.url.pathname.replace(/^\/(en|vi)/,'/'+other)} lang={other} data-language>{otherName}</a>
+    <button class="icon-button dock-menu" type="button" data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label="Menu"><Icon name="menu"/></button>
+  </div>
+</div>

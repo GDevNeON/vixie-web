@@ -1,0 +1,85 @@
+---
+import {copy,devices,platforms,setupVerified,type Locale} from './content'
+const showSetup = setupVerified || (process.env.VERCEL !== '1' && process.env.VIXIE_PUBLIC !== '1')
+import Actions from './Actions.astro'
+import Choices from './Choices.astro'
+import Scene from './Scene.astro'
+import Icon from './Icon.astro'
+interface Props {lang:Locale}
+const {lang}=Astro.props
+const {t,link}=copy(lang)
+const moments=['contact_before','contact_after','quiet_workspace'] as const
+const steps=['choose','apply','check'] as const
+const playback=['load','loading','cancel','preparing','ready','play','stop','reset','failed','unsupported','retry'] as const
+---
+<section id="wallpaper_intro" class="hero">
+  <div class="hero-copy">
+    <h1 data-entrance="title"><span data-for="android">{t('androidTitle')}</span><span data-for="windows">{t('windowsTitle')}</span></h1>
+    <p class="lead">{t('intro')}</p>
+    <Choices lang={lang} group="intro"/>
+    <Actions lang={lang} home/>
+    <p class="label" aria-live="polite" id="availability">
+      {platforms.map(os=><span data-for={os}>{t('pending',os)}</span>)}
+    </p>
+  </div>
+  <div class="hero-art"><Scene lang={lang} kind="wallpaper_dozing" hero/></div>
+</section>
+<section id="companion_response">
+  <h2>{t('response')}</h2>
+  <div class="moments">
+    {moments.map((kind,i)=><article data-order={i} class="card moment">
+      <Scene lang={lang} kind={kind}/>
+      <div class="caption">
+        <h3>{i===1?<><span data-for="android">{t('after')}</span><span data-for="windows">{t('click')}</span></>:t(i===0?'before':'quiet')}</h3>
+        <p>{i===1?<><span data-for="android">{t('androidEyes')}</span><span data-for="windows">{t('windowsEyes')}</span></>:t(i===0?'sleep':'rest')}</p>
+      </div>
+      {i===0&&<div class="playback" data-labels={JSON.stringify(Object.fromEntries(playback.map(k=>[k,t(k)])))} hidden>
+    <div role="status" aria-live="polite"><span data-message></span> <output></output></div>
+    <progress hidden aria-label={t('loading')}></progress>
+    <div class="play-actions">
+      <button class="secondary" data-play type="button">{t('load')}</button>
+      <span class="label" data-size></span>
+      <button class="secondary" data-reset type="button" hidden>{t('reset')}</button>
+    </div>
+  </div>}
+    </article>)}
+  </div>
+
+</section>
+<section id="device_comparison">
+  <h2>{t('compare')}</h2>
+  <p class="lead">{t('comparison')}</p>
+  <div class="comparison">
+    <Choices lang={lang} group="compare"/>
+    <Scene lang={lang} kind="wallpaper_contact"/>
+  </div>
+  <a class="secondary" href="#wallpaper_setup">{t('setupLink')}<Icon name="arrow-down"/></a>
+</section>
+<section id="wallpaper_setup" class:list={{instructions:showSetup}}>
+  {showSetup?<Fragment>
+    <div class="setup-title">
+      <h2>{t('setup')}</h2>
+      <a class="primary" href={link.guides}>{t('seeGuide')}<Icon name="arrow-up-right"/></a>
+    </div>
+    <ol>
+      {steps.map((key,i)=><li class="card" data-reveal="rise" data-order={i} id={'step-'+(i+1)}>
+        <span class="number" aria-hidden="true">{i+1}</span>
+        <h3>{t(key)}</h3>
+        <p>{i===2?<><span data-for="android">{t('androidCheck')}</span><span data-for="windows">{t('windowsCheck')}</span></>:t(i===0?'chooseBody':'applyBody')}</p>
+      </li>)}
+    </ol>
+    <div data-reveal="slide"><Scene lang={lang} kind="wallpaper_applied"/></div>
+  </Fragment>:<Fragment><h2>{t('setupShort')}</h2><p>{t('guideWait')}</p><a class="secondary" href={link.help}>{t('openHelp')}</a></Fragment>}
+</section>
+<section id="cost_and_download">
+  <span class="label">{t('cost')}</span>
+  <h2>{t('price')}</h2>
+  <p>{t('availability')}</p>
+  <div class="cost-row">
+    <a class="secondary" data-reveal="rise" data-download href={link.download} aria-describedby="cost-status">{t('download')}<Icon name="arrow-right"/></a>
+    <div id="cost-status" data-reveal="rise">
+      <h3>{platforms.map(os=><span data-for={os}>{devices[os]}</span>)}</h3>
+      <p class="label">{t('shortPending')}</p>
+    </div>
+  </div>
+</section>

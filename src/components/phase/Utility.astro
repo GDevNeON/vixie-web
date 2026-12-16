@@ -1,0 +1,69 @@
+---
+import SiteLayout from '@/layouts/SiteLayout.astro'
+import {copy,type Locale,type Page} from './content'
+import Scene from './Scene.astro'
+import Choices from './Choices.astro'
+import Icon from './Icon.astro'
+interface Props {lang:Locale;page:Exclude<Page,'home'|'reading'>;rootError?:boolean}
+const {lang,page,rootError}=Astro.props
+const {t,link}=copy(lang)
+const title=t(({download:'downloadTitle',docs:'help',explore:'explore',demo:'try','coming-soon':'waiting','404':'notFound'} as const)[page])
+---
+<SiteLayout lang={lang} page={page} title={title} rootError={rootError}>
+  {page==='download'&&<section class="utility downloads">
+    <div>
+      <h1>{title}</h1>
+      <Choices lang={lang} group="download"/>
+      <h3 id="releases">{t('updates')}</h3>
+      <p data-news aria-live="polite">{t('news')}</p>
+      <a class="secondary" href={link.setup}>{t('setupLink')}<Icon name="arrow-right"/></a>
+    </div>
+    <Scene lang={lang} kind="wallpaper_dozing" hero/>
+  </section>}
+  {page==='docs'&&<section class="utility help">
+    <h1>{title}</h1>
+    <section id="guides"><h2>{t('guides')}</h2>
+      <a class="secondary" href={link.setup}>{t('setupLink')}<Icon name="arrow-right"/></a>
+      <a class="secondary" href={link.compare}>{t('compare')}<Icon name="arrow-right"/></a>
+    </section>
+    <section id="troubleshooting"><h2>{t('trouble')}</h2>
+      {(['previewHelp','noDownload'] as const).map((k,i)=>
+        <details><summary>{t(k)}<Icon name="chevron-down"/></summary>
+          <div><p>{t(i===0?'previewAnswer':'noDownloadBody')}</p>
+          <a class="secondary" data-download={i===1||undefined} href={i===0?link.response:link.download}>{t(i===0?'example':'download')}</a></div>
+        </details>)}
+    </section>
+  </section>}
+  {page==='explore'&&<section class="utility help">
+    <h1>{title}</h1>
+    <section id="releases"><h2>{t('updates')}</h2><p data-news>{t('news')}</p>
+      <a class="secondary" id="download" data-download href={link.download}>{t('download')}<Icon name="arrow-right"/></a>
+    </section>
+    <section><h2>{t('product')}</h2>
+      <a class="secondary" href={link.response}>{t('example')}</a>
+      <a class="secondary" href={link.compare}>{t('compare')}</a>
+    </section>
+  </section>}
+  {page==='demo'&&<section class="utility downloads">
+    <div><h1>{t('demoWait')}</h1><p class="lead">{t('demoBody')}</p>
+      <a class="secondary" href={link.response}>{t('example')}<Icon name="arrow-right"/></a>
+    </div>
+    <Scene lang={lang} kind="wallpaper_contact"/>
+  </section>}
+  {page==='coming-soon'&&<section class="utility message">
+    <h1>{title}</h1>
+    <p data-topic-copy="general">{t('waitBody')}</p>
+    <p data-topic-copy="creators">{t('creatorsWait')}</p>
+    <p data-topic-copy="terms">{t('termsWait')}</p>
+    <p data-topic-copy="privacy">{t('privacyWait')}</p>
+    <a class="secondary" href={link.help}>{t('openHelp')}<Icon name="arrow-right"/></a>
+    <a class="secondary" data-download href={link.download}>{t('download')}</a>
+  </section>}
+  {page==='404'&&<section class="utility message">
+    <h1 data-android-error={t('androidMissing')}>{title}</h1>
+    <p>{t('missing')}</p>
+    <a class="secondary" href={link.help}>{t('openHelp')}<Icon name="arrow-right"/></a>
+    <a class="secondary" href={link.home}>{t('back')}</a>
+    <a class="secondary" data-download href={link.download}>{t('download')}</a>
+  </section>}
+</SiteLayout>

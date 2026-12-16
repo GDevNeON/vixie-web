@@ -1,0 +1,18 @@
+---
+import {copy,devices,platforms,type Locale} from './content'
+import Icon from './Icon.astro'
+interface Props {lang:Locale;group:'intro'|'compare'|'download'}
+const {lang,group}=Astro.props
+const {t}=copy(lang)
+---
+<fieldset class:list={['platforms',group]}>
+  <legend class="sr-only">{t('platform')}</legend>
+  {platforms.map(os=><label>
+    <input type="radio" name={group} value={os} checked={os==='android'} />
+    <span class="choice-copy">
+      <span class="choice-name"><Icon name={os==='android'?'smartphone':'monitor'}/>{devices[os]}</span>
+      {group!=='intro'&&<span class="hint" data-status={group==='download'?os:undefined}>{group==='download'?t('unverified',os):t(os==='android'?'androidHint':'windowsHint')}</span>}
+    </span>
+    <span class="check"><Icon name="check"/>{group!=='intro'&&<span class="label">{t('selected')}</span>}</span>
+  </label>)}
+</fieldset>

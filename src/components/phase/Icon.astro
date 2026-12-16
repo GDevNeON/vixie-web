@@ -1,0 +1,20 @@
+---
+import {icons as lucide} from '@iconify-json/lucide'
+import {icons as fluent} from '@iconify-json/fluent-color'
+interface Props {name:string; app?:boolean}
+const {name,app=false}=Astro.props
+const set=app?fluent:lucide
+const icon=set.icons[app?name+'-24':name]
+if(!icon) throw new Error('Unknown icon '+name)
+const size=icon.width??set.width??24
+// Isolate Fluent gradient IDs and let Lucide masks inherit the control's text color.
+const image=(body:string)=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">${body}</svg>`)
+const pointer=name==='mouse-pointer'
+const body=pointer ? icon.body.replace('stroke-width="2"', 'stroke-width="1.5"') : icon.body
+const src=image(body)
+const mask=pointer
+  ? {'--icon':`url("${image(body.replace('fill="none"', 'fill="currentColor"'))}")`, '--outline':`url("${src}")`}
+  : {'--icon':`url("${src}")`}
+---
+{app?<img src={src} width="24" height="24" alt="" aria-hidden="true" />:
+<span class="glyph" aria-hidden="true" style={mask} />}

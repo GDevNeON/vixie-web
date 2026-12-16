@@ -5,7 +5,7 @@
     "**/*"
   ],
   "exclude": [
-    "dist"
+    "dist", ".vercel", "test-results", "playwright-report", "public/cinematic-world/assets/vendor"
   ],
   "compilerOptions": {
     "jsx": "react-jsx",

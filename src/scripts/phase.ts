@@ -1,0 +1,255 @@
+import {releases} from './releases'
+import {ease,installReferenceReveals} from './reveals'
+import {playback} from './playback'
+import {devices, type Platform} from '../components/phase/content'
+
+const root=document.documentElement
+async function init(){
+// Keep the original missing URL and its HTTP status when the static host serves 404.html.
+if(document.body.hasAttribute('data-root-error') && /^\/vi(\/|$)/.test(location.pathname)){
+  try{
+    const response=await fetch('/vi/404/')
+    const doc=new DOMParser().parseFromString(await response.text(),'text/html')
+    if(doc.documentElement.lang==='vi' && doc.querySelector('[data-android-error]')){
+      root.lang='vi'
+      document.title=doc.title
+      document.body.replaceChildren(...doc.body.childNodes)
+      for(const meta of doc.head.querySelectorAll('meta[content]')){
+        const current=document.head.querySelector<HTMLMetaElement>(meta.hasAttribute('property')?'meta[property="'+meta.getAttribute('property')+'"]':'meta[name="'+meta.getAttribute('name')+'"]')
+        if(current && !current.media)current.content=meta.getAttribute('content')!
+      }
+    }
+  }catch{/* Keep the server's recovery links when offline. */}
+}
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+const phone=matchMedia('(max-width:760px)')
+const theme=matchMedia('(prefers-color-scheme:dark)')
+const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
+const slot=document.querySelector<HTMLElement>('.action-slot')!
+const bar=slot.querySelector<HTMLElement>('.action-bar')!
+const all=<T extends HTMLElement=HTMLElement>(selector:string)=>Array.from(document.querySelectorAll<T>(selector))
+const remember=(key:string,value:string)=>{try{localStorage.setItem('vixie.'+key,value)}catch{/* Explicit URLs remain functional. */}}
+const current=()=>root.dataset.os as Platform
+const anchors=all<HTMLAnchorElement>('a[href^="/"]')
+const openers=all<HTMLButtonElement>('[data-menu]')
+const arrival=new URL(location.href)
+const resume=arrival.searchParams.has('resume')
+let reveals:ReturnType<typeof installReferenceReveals> | undefined
+const resetPlayback=playback(img=>{reveals?.settle(img);endSwap(img)})
+let opener=openers[0]
+let sheetMotion:Animation|undefined
+function showMenu(trigger:HTMLButtonElement,animate=true){
+  opener=trigger
+  sheet.showModal()
+  if(animate&&!reduced.matches&&sheet.animate)sheetMotion=sheet.animate([{transform:'translateY(16px)'},{transform:'none'}],{duration:180,easing:ease})
+}
+openers.forEach(b=>b.onclick=()=>showMenu(b))
+sheet.onclick=e=>{
+  if(e.target===sheet || (e.target as Element).closest('[data-close],a:not([data-language])')) sheet.close()
+}
+sheet.onclose=()=>{
+  sheetMotion?.cancel()
+  if(!opener?.getClientRects().length)opener=openers.find(b=>b.getClientRects().length)??opener
+  opener?.focus({preventScroll:true})
+}
+const appearance=()=>root.classList.toggle('dark',root.dataset.theme==='dark'||(root.dataset.theme==='system'&&theme.matches))
+theme.onchange=appearance
+for(const input of all<HTMLInputElement>('[name=theme]')){
+  input.checked=input.value===root.dataset.theme
+  input.onchange=()=>{
+    root.dataset.theme=input.value
+    remember('theme',input.value)
+    appearance()
+  }
+}
+function setLinks(os:Platform){
+  for(const a of anchors){
+    const url=new URL(a.href)
+    if(a.hasAttribute('data-language')){
+      url.search=location.search
+      url.pathname=location.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+a.lang)
+      if(!url.pathname.startsWith('/'+a.lang+'/'))url.pathname='/'+a.lang+'/404/'
+      url.hash=location.hash
+    }
+    url.searchParams.set('platform',os)
+    a.setAttribute('href',url.pathname+url.search+url.hash)
+    if(a.hasAttribute('data-download'))a.setAttribute('aria-label',a.textContent!.trim()+' · '+devices[os])
+  }
+}
+const slides=all<HTMLImageElement>('img[data-android]')
+const groups=all<HTMLInputElement>('.platforms input')
+const swaps=new Map<HTMLImageElement,{animation:Animation,old:HTMLImageElement}>()
+let generation=0
+function endSwap(img:HTMLImageElement){
+  const swap=swaps.get(img)
+  if(!swap)return
+  swap.animation.cancel()
+  swap.old.remove()
+  swaps.delete(img)
+}
+function showFallback(img:HTMLImageElement){
+  const art=img.parentElement!
+  const fallback=art.nextElementSibling as HTMLElement
+  art.classList.add('failed')
+  fallback.querySelector<HTMLElement>('[data-description]')!.textContent=img.alt
+  fallback.hidden=false
+}
+async function swapPicture(img:HTMLImageElement,os:Platform,version:number){
+  endSwap(img)
+  const src=img.dataset[os]!
+  const art=img.parentElement!
+  const scene=art.parentElement!
+  const alt=img.getAttribute('data-alt-'+os)!
+  if(img.getAttribute('src')===src && !art.classList.contains('failed'))return
+  const next=new Image()
+  next.src=src
+  try {await next.decode()}catch{
+    if(version===generation){img.alt=alt;showFallback(img)}
+    return
+  }
+  if(version!==generation)return
+  reveals?.settle(img)
+  const rect=art.getBoundingClientRect()
+  if(!reduced.matches && typeof img.animate==='function' && img.naturalWidth && rect.bottom>0 && rect.top<innerHeight && !art.classList.contains('failed')){
+    // Keep the outgoing crop at its own aspect ratio, even across portrait / landscape.
+    const old=new Image()
+    old.src=img.currentSrc
+    old.alt=''
+    old.className='outgoing'
+    old.style.width=rect.width+'px'
+    old.style.height=rect.height+'px'
+    if(!scene.closest('.comparison')){
+      old.style.top=art.offsetTop+'px'
+      old.style.left=art.offsetLeft+'px'
+    }
+    art.after(old)
+    const animation=old.animate([{opacity:1},{opacity:0}],{duration:180,easing:ease})
+    animation.onfinish=()=>endSwap(img)
+    swaps.set(img,{animation,old})
+  }
+  scene.dataset.picture=os
+  img.alt=alt
+  img.src=src
+  art.classList.remove('failed')
+  scene.querySelector<HTMLElement>('.image-fallback')!.hidden=true
+}
+function select(os:Platform,manual=false){
+  root.dataset.os=os
+  groups.forEach(input=>input.checked=input.value===os)
+  if(manual){
+    const url=new URL(location.href)
+    url.searchParams.set('platform',os)
+    history.replaceState(history.state,'',url)
+    remember('platform',os)
+  }
+  resetPlayback()
+  generation++
+  for(const img of slides)void swapPicture(img,os,generation)
+  setLinks(os)
+  document.dispatchEvent(new CustomEvent('platformchange',{detail:os}))
+}
+slides.forEach(img=>{
+  img.onerror=()=>{if(img.getAttribute('src')===img.dataset[current()])showFallback(img)}
+  if(img.complete&&!img.naturalWidth)showFallback(img)
+})
+groups.forEach(input=>input.onchange=()=>select(input.value as Platform,true))
+select(current())
+void releases()
+let dockMotion:Animation|undefined
+function cancelFeedback(){
+  for(const img of swaps.keys())endSwap(img)
+  sheetMotion?.cancel()
+  dockMotion?.cancel()
+}
+reduced.addEventListener('change',()=>{if(reduced.matches)cancelFeedback()})
+const error=document.querySelector<HTMLElement>('[data-android-error]')
+if(error&&/\/docs\/.*android/i.test(location.pathname+location.search)){
+  error.textContent=error.dataset.androidError!
+  document.title=error.textContent+' | VixieAI'
+}
+function dock(){
+  const d=phone.matches && slot.getBoundingClientRect().bottom<=0
+  const changed=d!==bar.classList.contains('docked')
+  if(d&&!bar.classList.contains('docked'))slot.style.minHeight=bar.offsetHeight+'px'
+  if(!d)slot.style.removeProperty('min-height')
+  bar.classList.toggle('docked',d)
+  root.style.setProperty('--dock',d?bar.offsetHeight+'px':'0px')
+  if(!changed)return
+  reveals?.settle(bar)
+  dockMotion?.cancel()
+  if(!d && bar.contains(document.activeElement) && !document.activeElement?.getClientRects().length)
+    bar.querySelector<HTMLElement>('[data-download]')?.focus({preventScroll:true})
+  if(reveals && !reduced.matches && bar.animate){
+    dockMotion=bar.animate([{transform:'translateY(16px)',opacity:.82},{transform:'none',opacity:1}],{duration:180,easing:ease})
+  }
+}
+let pending=false
+addEventListener('scroll',()=>{
+  if(pending)return
+  pending=true
+  requestAnimationFrame(()=>{pending=false;dock()})
+},{passive:true})
+addEventListener('resize',dock)
+new ResizeObserver(dock).observe(bar)
+window.visualViewport?.addEventListener('resize',()=>{
+  const view=window.visualViewport!
+  bar.style.bottom=Math.max(0,innerHeight-view.height-view.offsetTop)+'px'
+})
+document.addEventListener('focusin',event=>{
+  const target=event.target as HTMLElement
+  if(!sheet.open && bar.classList.contains('docked')&&!bar.contains(target)&&
+    target!==document.querySelector('main')&&target.getBoundingClientRect().bottom>bar.getBoundingClientRect().top-8)
+    target.scrollIntoView({block:'center'})
+})
+dock()
+const reading=[...document.querySelectorAll<HTMLElement>('main section[id],main li[id],main p[id],footer[id]')]
+const languages=all<HTMLAnchorElement>('[data-language]')
+const disclosures=all<HTMLDetailsElement>('details')
+for(const a of languages){
+  a.onclick=e=>{
+    if(e.ctrlKey||e.shiftKey||e.metaKey||e.altKey)return
+    remember('locale',a.lang)
+    const url=new URL(a.href)
+    const block=reading.filter(el=>el.id!=='wallpaper_intro' && el.getBoundingClientRect().top<=Math.min(innerHeight*.2,48)).at(-1)
+    url.hash=block?.id??''
+    url.searchParams.set('resume',String(languages.indexOf(a)))
+    url.searchParams.set('read',String(Math.round(block? -block.getBoundingClientRect().top : scrollY)))
+    const expanded=disclosures.flatMap((el,i)=>el.open?[i]:[])
+    if(expanded.length)url.searchParams.set('expanded',expanded.join(','))
+    if(sheet.open){
+      url.searchParams.set('menu',String(openers.indexOf(opener)))
+      url.searchParams.set('offset',String(sheet.scrollTop))
+    }
+    a.href=url.href
+  }
+}
+if(resume){
+  const params=arrival.searchParams
+  const language=languages[Number(params.get('resume'))]
+  const trigger=params.has('menu') ? openers[Number(params.get('menu'))] : null
+  const offset=Number(params.get('offset'))
+  const read=Number(params.get('read'))
+  params.get('expanded')?.split(',').forEach(i=>{if(disclosures[+i])disclosures[+i].open=true})
+  for(const key of ['resume','menu','offset','read','expanded'])params.delete(key)
+  history.replaceState(history.state,'',arrival)
+  setLinks(current())
+  addEventListener('pageshow',()=>{
+    const block=document.getElementById(arrival.hash.slice(1))
+    scrollTo(0,(block ? scrollY+block.getBoundingClientRect().top : 0)+read)
+    dock()
+    if(trigger){showMenu(trigger,false);sheet.scrollTop=offset}
+    language?.focus({preventScroll:true})
+    reveals=installReferenceReveals(true)
+  },{once:true})
+}else reveals=installReferenceReveals()
+addEventListener('pagehide',()=>{
+  history.replaceState({...history.state,readY:scrollY},'')
+  generation++
+  cancelFeedback()
+  reveals?.stop()
+})
+addEventListener('pageshow',e=>{
+  if(e.persisted){dock();select(current())}
+})
+}
+void init()

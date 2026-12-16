@@ -1,3 +1,4 @@
+import * as phase from './phase';
 /**
  * src/i18n/ui.ts — Phase 2 Task 0-2 (FOUN-07 foundation, covers V3).
  * Locked copy: 02-UI-SPEC.md §11 (VI + EN user-signed 2026-09-18).
@@ -19,6 +20,7 @@ export const defaultLang = 'en';
 
 export const ui = {
   en: {
+    ...phase.en,
     'nav.home': 'Home',
     'nav.experience': 'The experience',
     'nav.tokens': 'Tokens',
@@ -102,6 +104,7 @@ export const ui = {
       'Phase 2 ships the living frame in two languages: smooth scroll, true tokens, full shell. The app unlocks the download.',
   },
   vi: {
+    ...phase.vi,
     'nav.home': 'Trang chủ',
     'nav.experience': 'Trải nghiệm',
     'nav.tokens': 'Tokens',
