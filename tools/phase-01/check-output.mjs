@@ -79,6 +79,7 @@ async function expectedArt() {
 
 // Icon.astro emits percent-encoded Lucide masks and Fluent app glyphs.
 // Only these exact decoded bytes from the locked packages can be inlined.
+const previewIcons = new Set(['image-down', 'square', 'play', 'rotate-cw', 'undo-2']);
 function iconCatalog() {
   const result = new Map();
   function add(set, name) {
@@ -97,11 +98,12 @@ function iconCatalog() {
   for (const name of ['arrow-down', 'arrow-right', 'arrow-up-right', 'check', 'chevron-down', 'download',
     'globe', 'menu', 'message-circle', 'monitor', 'moon', 'mouse-pointer', 'smartphone', 'sun', 'x']) add(lucide, name);
   for (const name of ['calendar', 'camera', 'globe', 'image', 'mail']) add(fluent, name + '-24');
+  for (const name of previewIcons) add(lucide, name);
   return result;
 }
 const icons = iconCatalog();
 const privateCopy = Object.values(dictionaries).flatMap(dict =>
-  ['chooseBody', 'applyBody', 'androidCheck', 'windowsCheck', 'mockNotice', 'mockTitle', 'mockChooseBody', 'mockPreviewBody', 'mockStopBody', 'articlePathsBody', 'articlePreview', 'setup']
+  ['chooseBody', 'applyBody', 'androidCheck', 'windowsCheck', 'mockNotice', 'mockTitle', 'mockChooseBody', 'mockPreviewBody', 'mockStopBody', 'articlePathsBody', 'articlePreview', 'articleResultBody', 'setup']
     .map(key => dict['phase.' + key].split('.').slice(0, key === 'mockNotice' ? 2 : 1).join('.')));
 
 function filesUnder(directory, prefix = '') {
@@ -130,8 +132,10 @@ function checkText(name, raw, audit) {
   // Strip only positively identified icons before checking any other data URLs.
   const withoutIcons = raw.replace(/data:image\/svg\+xml,([^\s"'&<>]+)/g, (_, encoded) => {
     const digest = hash(decodeURIComponent(encoded));
-    if (!icons.has(digest)) fail('unlisted inline SVG');
-    audit.inline.set(digest, icons.get(digest));
+    const icon = icons.get(digest);
+    if (!icon) fail('unlisted inline SVG');
+    if (!audit.review && previewIcons.has(icon)) fail('review-only preview icon');
+    audit.inline.set(digest, icon);
     return '';
   });
   const text = normalize(withoutIcons);
@@ -203,6 +207,11 @@ function checkPage(name, raw, audit) {
     assert(words(setup).includes(t['phase.waiting']), name + ': waiting title missing');
     assert.equal(tags(setup, 'ol').length, 0, name + ': unverified setup');
     assert(tags(setup, 'a').some(a => attr(a, 'href')?.startsWith('/' + lang + '/docs/')), name + ': no Help exit');
+    for (const panel of children(page, n => attr(n, 'class')?.split(/\s+/).includes('playback'))) {
+      assert(attr(panel, 'hidden') !== undefined && attr(panel, 'data-item') === undefined &&
+        attr(panel, 'data-labels') === undefined && tags(panel, 'button').length === 0,
+      name + ': review-only preview controls');
+    }
   }
   const scenes = tags(page, 'figure').filter(n => attr(n, 'data-scene') !== undefined);
   assert(scenes.length >= 5, name + ': missing scene slots');
@@ -320,6 +329,9 @@ async function inspect(mode, previous) {
 // --self-test is read-only. --matrix repeats with disposable files outside both outputs.
 function selfTest(onDisk = false) {
   const directory = onDisk ? mkdtempSync(join(evidence, 'fixture-')) : null;
+  const preview = lucide.icons.play;
+  const size = preview.width ?? lucide.width ?? 24;
+  const previewSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size + '">' + preview.body + '</svg>';
   const fixtures = [
     ['control', 'index.html', '<!doctype html><html lang="en"><body>VixieAI</body></html>'],
     ['private file only', 'private-screen.png', 'synthetic', /Unexpected output/],
@@ -329,6 +341,7 @@ function selfTest(onDisk = false) {
     ['translated preview copy', 'index.html', en['phase.applyBody'], /instruction text/],
     ['inline screenshot', 'index.html', '<img src="data:image/png;base64,iVBORw0KGgo=">', /inline data/],
     ['inline SVG not in catalog', 'index.html', '<img src="data:image/svg+xml,%3Csvg%2F%3E">', /unlisted inline SVG/],
+    ['review preview icon', 'index.html', '<img src="data:image/svg+xml,' + encodeURIComponent(previewSvg) + '">', /review-only preview icon/],
     ['altered favicon', 'favicon.ico', 'synthetic', /Static content altered/],
     ['draft installer', 'index.html', '<a href="/download/app.apk">Download</a>', /installer URL/],
   ];

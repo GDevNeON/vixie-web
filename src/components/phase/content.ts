@@ -42,7 +42,10 @@ export function setupForBuild(review: boolean) {
 export function copy(lang: Locale) {
   const translate = useTranslations(lang)
   const t = (key:Message extends `phase.${infer S}` ? S : never, os?:Platform) =>
-    translate(`phase.${key}`,{os: devices[os ?? 'android']})
+    translate(`phase.${key}`,{
+      os: devices[os ?? 'android'],
+      item: translate(os === 'windows' ? 'phase.itemWindows' : 'phase.itemAndroid')
+    })
   const path = (route='') => '/' + lang + '/' + route
   const other = lang === 'en' ? 'vi' : 'en'
   const link = {
@@ -54,6 +57,14 @@ export function copy(lang: Locale) {
   }
   const nav = ['compare','try','help','explore'] as const
   return {t,link,nav,other,otherName:languages[other]}
+}
+
+/** Serialize only the consented media panel's localized text and templates. */
+export function playbackLabels(lang: Locale) {
+  const t = useTranslations(lang)
+  const keys = ['itemAndroid', 'itemWindows', 'load', 'loading', 'queued', 'cancel',
+    'preparing', 'ready', 'playing', 'play', 'stop', 'reset', 'retryItem', 'failed', 'decodeFailed', 'unsupported'] as const
+  return Object.fromEntries(keys.map(key => [key === 'retryItem' ? 'retry' : key, t(`phase.${key}`, { item: '{item}' })]))
 }
 
 /** Only these labels need to cross into the browser. Do not ship the

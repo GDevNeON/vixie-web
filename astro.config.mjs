@@ -35,6 +35,7 @@ const privateArt = {
 };
 const artRoot = new URL('./src/assets/phase-01/', import.meta.url);
 const mediaId = 'virtual:vixie-media';
+const previewId = 'virtual:vixie-preview';
 
 function selectedMedia() {
   /** @type {string[]} */
@@ -71,8 +72,13 @@ const phaseMedia = {
         vite: {
           plugins: [{
             name: 'vixie-media:catalog',
-            resolveId(id) { if (id === mediaId) return '\0' + mediaId; },
+            resolveId(id) { if (id === mediaId || id === previewId) return '\0' + id; },
             load(id, options) {
+              // Do not compile the optional client processor, or its path
+              // contracts, into a default or deployment-shaped build.
+              if (id === '\0' + previewId) return review && !options?.ssr
+                ? "export { playback } from '/src/scripts/playback.ts';"
+                : 'export function playback() { return () => {}; }';
               if (id !== '\0' + mediaId) return;
               if (!options?.ssr) throw new Error('The media catalog is server-only.');
               return selectedMedia();
@@ -87,6 +93,9 @@ const phaseMedia = {
         content: `declare module 'virtual:vixie-media' {
           export const review: boolean;
           export const sources: Partial<Record<string, { source: import('astro').ImageMetadata; bytes: number }>>;
+        }
+        declare module 'virtual:vixie-preview' {
+          export function playback(settle: (img: HTMLImageElement) => void): () => void;
         }`
       });
     }

@@ -1,11 +1,12 @@
 ---
-import {review} from 'virtual:vixie-media'
-import {copy,devices,platforms,setupForBuild,type Locale} from './content'
+import {review,sources} from 'virtual:vixie-media'
+import {copy,devices,platforms,playbackLabels,setupForBuild,type Locale} from './content'
 import Actions from './Actions.astro'
 import Choices from './Choices.astro'
 import Scene from './Scene.astro'
 import Icon from './Icon.astro'
 import '../../styles/story.css'
+import '../../styles/playback.css'
 interface Props {lang:Locale}
 const {lang}=Astro.props
 const {t,link}=copy(lang)
@@ -15,7 +16,9 @@ const showSetup = state === 'complete' || state === 'review'
 const steps = state === 'review'
   ? [['mockChoose','mockChooseBody'], ['mockPreview','mockPreviewBody'], ['mockStop','mockStopBody']] as const
   : [['choose','chooseBody'], ['apply','applyBody'], ['check',null]] as const
-const playback=['load','loading','cancel','preparing','ready','play','stop','reset','failed','unsupported','retry'] as const
+const hasResponse = review && platforms.some(os =>
+  sources[os+'_contact_before']?.source.src && sources[os+'_contact_after']?.source.src
+)
 ---
 <section id="wallpaper_intro" class="hero">
   <div class="hero-copy">
@@ -36,18 +39,41 @@ const playback=['load','loading','cancel','preparing','ready','play','stop','res
     {moments.map((kind,i)=><article data-order={i} class="moment" data-motion-owner="A13">
       <Scene lang={lang} kind={kind}/>
       <div class="caption" data-motion-owner="A13">
-        <h3>{i===1?<><span data-for="android">{t('after')}</span><span data-for="windows">{t('click')}</span></>:t(i===0?'before':'quiet')}</h3>
-        <p>{i===1?<><span data-for="android">{t('androidEyes')}</span><span data-for="windows">{t('windowsEyes')}</span></>:t(i===0?'sleep':'rest')}</p>
+        {i===0 && hasResponse ? <>
+          <h3>
+            <span data-response-caption="still" data-motion-owner="A13">{t('before')}</span>
+            <span data-response-caption="preview" data-motion-owner="A13">{t('previewTitle')}</span>
+          </h3>
+          <p>
+            <span data-response-caption="still" data-motion-owner="A13">{t('sleep')}</span>
+            <span data-response-caption="preview" data-motion-owner="A13">{t('previewBody')}</span>
+          </p>
+        </> : <>
+          <h3>{i===1?<><span data-for="android">{t('after')}</span><span data-for="windows">{t('click')}</span></>:t(i===0?'before':'quiet')}</h3>
+          <p>{i===1?<><span data-for="android">{t('androidEyes')}</span><span data-for="windows">{t('windowsEyes')}</span></>:t(i===0?'sleep':'rest')}</p>
+        </>}
       </div>
-      {i===0&&<div class="playback" data-labels={JSON.stringify(Object.fromEntries(playback.map(k=>[k,t(k)])))} hidden>
-    <div role="status" aria-live="polite"><span data-message></span> <output></output></div>
-    <progress hidden aria-label={t('loading')}></progress>
-    <div class="play-actions">
-      <button class="secondary" data-play type="button">{t('load')}</button>
-      <span class="label" data-size></span>
-      <button class="secondary" data-reset type="button" hidden>{t('reset')}</button>
-    </div>
-  </div>}
+      {i===0&&<div class="playback" data-motion-owner="A14" hidden
+        data-item={hasResponse ? 'contact_after' : undefined}
+        data-labels={hasResponse ? JSON.stringify(playbackLabels(lang)) : undefined}>
+        {hasResponse && <>
+          <div data-stage data-motion-owner="A15">
+            <div id="response-message" data-message role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+            <progress aria-label={t('loading')} hidden></progress>
+            <output aria-live="off" aria-hidden="true"></output>
+          </div>
+          <div class="play-actions">
+            <button class="secondary" data-play type="button" aria-describedby="response-size response-message">
+              {['image-down', 'square', 'play', 'rotate-cw'].map(symbol =>
+                <span data-symbol={symbol} data-motion-owner="A14" aria-hidden="true"><Icon name={symbol}/></span>
+              )}
+              <span data-item-name>{t('load')}</span>
+            </button>
+            <span class="label" id="response-size" data-size></span>
+            <button class="secondary" data-reset type="button" hidden><Icon name="undo-2"/>{t('reset')}</button>
+          </div>
+        </>}
+      </div>}
     </article>)}
   </div>
 

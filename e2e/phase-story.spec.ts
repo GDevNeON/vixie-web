@@ -142,7 +142,7 @@ async function captions(page: Page, lang: Lang, os: OS) {
     await expect(article.locator('.' + scenes[index])).toHaveCount(1);
     await expect(article.locator('.caption h3')).toHaveAccessibleName(title);
   }
-  await expect(articles.first().locator('.caption p')).toHaveText(t['phase.sleep']);
+  await expect(articles.first().locator('.caption p')).toHaveText(t['phase.sleep'], { useInnerText: true });
   await expect(articles.nth(1).locator('.caption p [data-for=' + os + ']')).toBeVisible();
   await expect(articles.nth(1).locator('.caption p [data-for=' + os + ']'))
     .toHaveText(t[os === 'android' ? 'phase.androidEyes' : 'phase.windowsEyes']);

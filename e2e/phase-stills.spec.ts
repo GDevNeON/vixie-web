@@ -129,7 +129,7 @@ async function expectActions(page: Page, lang: Lang, os: OS) {
 
 async function compare(page: Page, lang: Lang, os: OS) {
   await expect(page.locator('#companion_response h2')).toHaveAccessibleName(strings[lang]['phase.response']);
-  await expect(page.locator('#companion_response .caption p').first()).toHaveText(strings[lang]['phase.sleep']);
+  await expect(page.locator('#companion_response .caption p').first()).toHaveText(strings[lang]['phase.sleep'], { useInnerText: true });
   await expect(page.locator('#companion_response .caption p [data-for="' + os + '"]')).toBeVisible();
   // The opening action docks on phones; the footer remains a native path.
   const link = page.locator('footer a[href$="#device_comparison"]');

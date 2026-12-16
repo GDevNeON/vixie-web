@@ -188,18 +188,6 @@ main:focus-visible .utility h1 {
 .still .launcher span {width:6%;padding:.7%;}
 .caption {padding:var(--space-2) var(--space-stack) var(--space-stack);}
 .caption p,.instructions li p,.hint {margin-top:var(--space-2);color:var(--color-text-muted);}
-.playback {display:flex;flex-direction:column;margin-top:auto;padding:0 var(--space-stack) var(--space-stack);}
-.play-actions {order:-1;}
-.playback [role=status]:has([data-message]:not(:empty)) {padding-bottom:var(--space-2);}
-.playback output,[data-size] {font:400 var(--text-small)/1.5 var(--font-secondary);}
-.playback progress {
-  appearance:none; display:block; border:0; width:min(100%,24rem); height:var(--space-2);
-  background:var(--color-accent); transform:scaleX(var(--received,1)); transform-origin:left;
-  transition:transform var(--dur-fast) ease-out;
-}
-.playback progress::-webkit-progress-bar,.playback progress::-webkit-progress-value {background:var(--color-accent);}
-.playback progress::-moz-progress-bar {background:var(--color-accent);}
-.play-actions {gap:var(--space-4);}
 
 #device_comparison {text-align:center}
 #device_comparison .lead {margin-inline:auto;}

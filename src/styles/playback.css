@@ -1,0 +1,105 @@
+/* The reaction shares the original wallpaper crop and stacking context.
+   Only the registered pose can change, never the hit area or launcher. */
+#companion_response .art .reaction { pointer-events:none; }
+
+/* Both localized captions take part in sizing. Only the one matching the
+   composited frame is visible or exposed to assistive technology. */
+#companion_response .caption > :is(h3, p):has(> [data-response-caption]) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+}
+#companion_response .caption [data-response-caption] { grid-area:1/1; }
+#companion_response .caption [data-response-caption="preview"],
+#companion_response .moment:has(> .scene .reaction:not([hidden])) .caption [data-response-caption="still"] {
+  visibility:hidden;
+}
+#companion_response .moment:has(> .scene .reaction:not([hidden])) .caption [data-response-caption="preview"] {
+  visibility:visible;
+}
+
+.playback {
+  min-inline-size:0;
+  font:400 var(--text-label)/1.5 var(--font-primary);
+  overflow-wrap:anywhere;
+}
+.playback [data-stage] {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:baseline;
+  border-block-start:1px solid var(--color-divider);
+  transition:border-color var(--dur-hover) var(--ease);
+}
+.playback:is(:focus-within,[data-state="ready"],[data-state="retryable"],[data-state="unsupported"]) [data-stage] {
+  border-color:var(--color-text);
+}
+.playback [data-message]:not(:empty) {
+  margin-block:var(--space-2);
+  max-inline-size:52ch;
+}
+.playback:is([data-state="requesting"],[data-state="receiving"],[data-state="decoding"]) [data-stage] {
+  /* Keep Stop in place as the two-part stage gives way to a known total. */
+  min-block-size:calc(2lh + var(--space-4) + var(--space-1));
+  align-content:end;
+}
+.playback[data-state="decoding"] [data-stage] { border-color:var(--color-text-muted); }
+
+/* Measure the transfer, not the animation. No interpolation, indeterminate
+   loop or live-region announcement for each chunk. */
+.playback progress {
+  grid-area:2 / 1 / auto / -1;
+  inline-size:100%;
+  min-inline-size:0;
+  block-size:var(--space-1);
+  accent-color:var(--color-accent);
+}
+@media (forced-colors:none) {
+  .playback progress {
+    appearance:none;
+    border:0;
+    background:var(--color-divider);
+  }
+  .playback progress::-webkit-progress-bar { background:var(--color-divider); }
+  .playback progress::-webkit-progress-value { background:var(--color-accent); }
+  .playback progress::-moz-progress-bar { background:var(--color-accent); }
+}
+.playback output, .playback [data-size] {
+  font-family:var(--font-secondary);
+  font-variant-numeric:tabular-nums;
+}
+.playback output {
+  grid-area:1 / 2;
+  min-inline-size:4ch;
+  margin-inline-start:var(--space-2);
+  text-align:end;
+}
+.playback progress[hidden] + output,
+.playback [data-size]:empty,
+.playback[data-state="unsupported"] .play-actions { display:none; }
+
+.playback .play-actions {
+  gap:var(--space-2) var(--space-4);
+  flex-wrap:wrap;
+}
+.playback .secondary {
+  gap:var(--space-2);
+  justify-content:start;
+  min-block-size:var(--space-7);
+  min-inline-size:var(--space-7);
+  max-inline-size:100%;
+  text-align:start;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  font:inherit;
+}
+.playback [data-item-name], .playback [data-size] { min-inline-size:0; }
+.playback [data-size] { transition:color var(--dur-hover) var(--ease); }
+.playback:focus-within [data-size] { color:var(--color-text); }
+.playback .secondary:focus-visible { text-decoration-thickness:2px; }
+.playback [data-symbol] { display:none; }
+.playback:is([data-state="idle"],[data-state="stopped"]) [data-symbol="image-down"],
+.playback:is([data-state="requesting"],[data-state="receiving"],[data-state="decoding"],[data-state="playing"]) [data-symbol="square"],
+.playback[data-state="ready"] [data-symbol="play"],
+.playback[data-state="retryable"] [data-symbol="rotate-cw"] { display:flex; }
+@media (forced-colors:active) {
+  .playback .glyph { background:ButtonText; }
+}

@@ -1,6 +1,6 @@
 import {releases} from './releases'
 import {ease,installReferenceReveals,motion as reduced} from './reveals'
-import {playback} from './playback'
+import {playback} from 'virtual:vixie-preview'
 import {devices, type Platform} from '../components/phase/content'
 
 const root=document.documentElement
@@ -408,16 +408,6 @@ function requestPictures(os:Platform){
     else void swapPicture(img,os,version)
   }
 }
-function selectPlayback(os:Platform){
-  resetPlayback()
-  const panel=document.querySelector<HTMLElement>('.playback')
-  if(!panel)return
-  const before=document.querySelector<HTMLImageElement>('.contact_before img.wallpaper')
-  const after=document.querySelector<HTMLImageElement>('.contact_after img.wallpaper')
-  const available=!!(before?.dataset[os] && after?.dataset[os] && after.getAttribute('data-full-'+os))
-  panel.hidden=!available
-  panel.querySelector<HTMLButtonElement>('[data-play]')!.disabled=!available
-}
 function select(os:Platform,manual=false){
   root.dataset.os=os
   groups.forEach(input=>input.checked=input.value===os)
@@ -427,7 +417,7 @@ function select(os:Platform,manual=false){
     history.replaceState(history.state,'',url)
     remember('platform',os)
   }
-  selectPlayback(os)
+  resetPlayback()
   requestPictures(os)
   setLinks(os)
   document.dispatchEvent(new CustomEvent('platformchange',{detail:os}))
