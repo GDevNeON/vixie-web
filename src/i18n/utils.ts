@@ -9,16 +9,30 @@ import { ui, defaultLang } from './ui';
 export type UIDict = Record<keyof typeof ui['vi'], string>;
 export const _enCoversDefault: UIDict = ui.en;
 
-export function getLangFromUrl(url: URL): keyof typeof ui {
-  const [, lang] = url.pathname.split('/');
-  return lang in ui ? (lang as keyof typeof ui) : defaultLang;
+type Locale = keyof typeof ui;
+
+function isLocale(value: string): value is Locale {
+  return Object.hasOwn(ui, value);
 }
 
-export function useTranslations(lang: keyof typeof ui) {
+export function getLangFromUrl(url: URL): Locale {
+  const [, lang] = url.pathname.split('/');
+  return isLocale(lang) ? lang : defaultLang;
+}
+
+export function useTranslations(lang: Locale) {
+  const table: UIDict = ui[isLocale(lang) ? lang : defaultLang];
   return function t(key: keyof UIDict, vars?: Record<string, string>): string {
-    const table: Record<string, string> = ui[lang] as Record<string, string>;
-    let s = key in table ? table[key] : ui[defaultLang][key];
-    for (const [k, v] of Object.entries(vars ?? {})) s = s.replace(`{${k}}`, v);
-    return s;
+    if (!Object.hasOwn(table, key) || typeof table[key] !== 'string') {
+      throw new Error(`Missing translation: ${lang}.${key}`);
+    }
+
+    // Replace every occurrence once, treating values as literal text, not templates.
+    return table[key].replace(/\{([\w.-]+)\}/g, (_, name: string) => {
+      if (!vars || !Object.hasOwn(vars, name) || typeof vars[name] !== 'string') {
+        throw new Error(`Missing placeholder: ${name} in ${lang}.${key}`);
+      }
+      return vars[name];
+    });
   };
 }

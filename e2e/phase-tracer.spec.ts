@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { en, vi } from '../src/i18n/phase';
 
@@ -126,8 +127,15 @@ test('C.loading: Android Download works while the opening bitmap and status feed
   try {
     await page.goto('/vi/?platform=android', { waitUntil: 'domcontentloaded' });
     const intro = page.locator(opening);
-    const picture = intro.locator('img.wallpaper[data-android]');
-    if (await picture.count()) {
+    const localReview = process.env.VIXIE_REVIEW === '1' &&
+      process.env.VIXIE_PUBLIC !== '1' && process.env.VERCEL !== '1' && !process.env.VERCEL_URL;
+    const androidHero = localReview
+      ? statSync(new URL('../src/assets/phase-01/android_wallpaper_dozing.webp', import.meta.url), { throwIfNoEntry: false })
+      : undefined;
+    const expectBitmap = !!androidHero?.isFile() && androidHero.size > 0;
+    const picture = intro.locator('img.wallpaper[data-android]:not([data-android=""])');
+    if (expectBitmap || await picture.count()) {
+      await expect(picture, 'An eligible Android hero must make a bitmap request in local review').toHaveCount(1);
       const bitmap = await picture.evaluate(img => (img as HTMLImageElement).src);
       await expect.poll(() => held.has(bitmap)).toBe(true);
       await expect(picture).toHaveJSProperty('complete', false);

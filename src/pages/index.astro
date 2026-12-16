@@ -1,5 +1,8 @@
 ---
 import '../styles/global.css';
+import { languages, ui } from '../i18n/ui';
+import Wordmark from '../components/cinematic-world/Wordmark.astro';
+const locales = ['vi', 'en'] as const;
 ---
 <!doctype html>
 <html lang="en">
@@ -13,16 +16,85 @@ import '../styles/global.css';
         let lang;
         try { lang = localStorage.getItem('vixie.locale') } catch {}
         if (lang !== 'vi' && lang !== 'en') {
-          lang = (navigator.languages || [navigator.language]).map(v => v.toLowerCase().split('-')[0])
-            .find(v => v === 'vi' || v === 'en') || 'en'
+          lang = 'en'
+          for (const tag of navigator.languages ?? [navigator.language]) {
+            if (typeof tag !== 'string') continue
+            const base = tag.toLowerCase().split('-')[0]
+            if (base === 'vi' || base === 'en') {
+              lang = base
+              break
+            }
+          }
         }
         location.replace('/' + lang + '/' + location.search + location.hash)
       })()
     </script>
   </head>
-  <body><main class="wrap utility">
-    <h1>VixieAI</h1>
-    <p><a class="secondary" href="/vi/" lang="vi">Tiếng Việt</a> <a class="secondary" href="/en/">English</a></p>
-    <p><a class="secondary" href="/vi/download/" lang="vi">Download</a> <a class="secondary" href="/en/download/">Download</a></p>
-  </main></body>
+  <body class="locale-root">
+  <main class="wrap locale-chooser" id="main">
+    <h1><span class="sr-only">VixieAI</span><span class="brand" aria-hidden="true"><Wordmark /></span></h1>
+    <p class="prompt">
+      {locales.map(lang => <span lang={lang}>{ui[lang]['phase.chooseLanguage']}</span>)}
+    </p>
+    <div class="locale-links">
+      {locales.map(lang => (
+        <p lang={lang}>
+          <a class="secondary" href={`/${lang}/`} lang={lang} hreflang={lang}>{languages[lang]}</a>
+          <a class="secondary" href={`/${lang}/download/`} lang={lang} hreflang={lang}>
+            {ui[lang]['phase.download']} · {languages[lang]}
+          </a>
+        </p>
+      ))}
+    </div>
+  </main>
+  </body>
 </html>
+
+<style>
+  .locale-chooser {
+    max-width: 38rem;
+    padding-block: clamp(var(--space-7), 10svh, var(--space-8));
+    container-type: inline-size;
+  }
+  .brand {
+    display: block;
+    width: min(100%, 11rem);
+    margin-inline-start: -0.5rem;
+  }
+  .prompt {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-5);
+    margin-block: var(--space-6) var(--space-5);
+    font-size: clamp(1.25rem, 2vw, 1.5rem);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    font-weight: 600;
+  }
+  .locale-links p {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    gap: var(--space-1) var(--space-4);
+    max-width: none;
+    padding-block: var(--space-2);
+    border-block-start: 1px solid var(--color-divider);
+  }
+  .locale-links p:last-child { border-block-end: 1px solid var(--color-divider); }
+  .prompt span, .locale-links a { text-wrap: balance; }
+  .locale-links a { justify-self: start; text-align: start; }
+  .locale-links a:first-child { font-weight: 600; }
+  @container (width < 17rem) {
+    .locale-links p { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-color-scheme: dark) {
+    .locale-root {
+      color-scheme: dark;
+      --color-canvas: var(--color-ink);
+      --color-text: #f7f7f5;
+      --color-divider: #454545;
+      --color-accent-text: var(--color-cyan);
+      --color-focus-ring: var(--color-cyan);
+    }
+  }
+</style>

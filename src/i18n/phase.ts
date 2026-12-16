@@ -1,4 +1,5 @@
 export const vi = {
+  'phase.chooseLanguage': 'Chọn ngôn ngữ',
   'phase.landing': 'Hình nền AI tương tác cho Android và Windows',
   'phase.description': 'Chạm vào tay nhân vật để xem hình nền VixieAI phản ứng. So sánh trải nghiệm trên Android và Windows, xem cách thiết lập và kiểm tra tình trạng bản tải.',
   'phase.home': 'Trang chủ',
@@ -102,6 +103,7 @@ export const vi = {
 }
 
 export const en: Record<keyof typeof vi, string> = {
+  'phase.chooseLanguage': 'Choose a language',
   'phase.landing': 'Interactive AI wallpaper for Android and Windows',
   'phase.description': 'See how your VixieAI wallpaper responds to touch. Compare Android and Windows, learn how to set it up and check availability.',
   'phase.home': 'Home',
