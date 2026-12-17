@@ -24,14 +24,20 @@ async function checkHero(page: Page, lang: Locale, os: Platform) {
   await expect(opening.locator('.comparison-link')).toBeVisible();
   await expect(opening.locator('.comparison-link')).toHaveAttribute('href', '#device_comparison');
 
-  const scene = opening.locator('figure.opening');
+  const scene = opening.locator('figure.opening[data-home-opening]');
   await expect(scene).toHaveAttribute('data-picture', os);
-  await expect(scene.locator('figcaption')).toHaveText(t['phase.simulation'].replace('{os}', device[os]), { useInnerText: true });
+  const context = opening.locator('.hero-copy > p.opening-context');
+  await expect(context).toHaveText(t[review ? 'phase.openingGesture' : 'phase.openingGestureWithheld'], { useInnerText: true });
+  const h1 = opening.getByRole('heading', { level: 1 });
+  expect(await context.evaluate(node => node.nextElementSibling?.tagName)).toBe('H1');
+  await expect(h1).toHaveAccessibleName(title);
   const img = scene.locator('img.wallpaper');
   const fallback = scene.locator('.image-fallback');
   await expect(img).toHaveAttribute('alt', t['phase.dozing']);
   if (review) {
     await expect(scene).toHaveAttribute('data-ready', os);
+    await expect(scene.locator('figcaption')).toBeVisible();
+    await expect(scene.locator('figcaption')).toHaveText(t['phase.openingCaption'].replace('{os}', device[os]), { useInnerText: true });
     await expect(img).toBeVisible();
     await expect(fallback).toBeHidden();
     expect(await img.evaluate((el, os) => {
@@ -42,9 +48,11 @@ async function checkHero(page: Page, lang: Locale, os: Platform) {
     for (const platform of ['android', 'windows']) expect(await img.getAttribute('data-' + platform)).toBeFalsy();
     expect(await img.getAttribute('src')).toBeNull();
     await expect(fallback).toBeVisible();
+    await expect(scene.locator('figcaption')).toBeVisible();
+    await expect(scene.locator('figcaption')).toHaveText(t['phase.openingCaption'].replace('{os}', device[os]), { useInnerText: true });
     await expect(fallback.locator('[data-description]')).toHaveText(t['phase.dozing']);
-    await expect(fallback.getByRole('link', { name: t['phase.setupLink'], exact: true }))
-      .toHaveAttribute('href', '/' + lang + '/?platform=' + os + '#wallpaper_setup');
+    await expect(fallback.locator('[data-image-status="unavailable"]')).toHaveText(t['phase.openingWithheld'], { useInnerText: true });
+    await expect(fallback.locator('a[href]')).toHaveCount(1);
     await expect(fallback.getByRole('link', { name: t['phase.seeGuide'], exact: true }))
       .toHaveAttribute('href', '/' + lang + '/docs/?platform=' + os + '#guides');
   }
@@ -83,10 +91,47 @@ for (const lang of ['en', 'vi'] as const) {
     await expect(page).toHaveURL(/platform=windows#device_comparison$/);
     await expect(page.locator('#device_comparison')).toHaveCount(1);
     await expect(page.locator('#device_comparison h2')).toBeInViewport();
-    if (!review) expect(images.filter(url => /\.webp(?:[?#]|$)/i.test(url))).toEqual([]);
+    if (!review) {
+      expect(images.filter(url => /\.webp(?:[?#]|$)/i.test(url))).toEqual([]);
+      const target = '/' + lang + '/docs/?platform=windows#guides';
+      await page.locator(hero + ' [data-home-opening] .image-fallback')
+        .getByRole('link', { name: copy[lang]['phase.seeGuide'], exact: true }).press('Enter');
+      await expect(page).toHaveURL(new URL(target, page.url()).href);
+      await expect(page.locator('main #guides')).toHaveCount(1);
+      await expect(page.locator('main #guides h2')).toHaveAccessibleName(copy[lang]['phase.guides']);
+      await expect(page.locator('main #guides h2')).toBeInViewport();
+    }
     expect(errors).toEqual([]);
   });
 }
+
+test.describe('Hero without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('unstarted opening has one honest guide and no simulated selection continuity', async ({ page }) => {
+    for (const lang of ['en', 'vi'] as const) {
+      const t = copy[lang];
+      await page.goto('/' + lang + '/?platform=windows');
+      const opening = page.locator(hero);
+      const scene = opening.locator('[data-home-opening]');
+      await expect(opening.locator('.hero-copy > p.opening-context'))
+        .toHaveText(t[review ? 'phase.openingGestureNoArt' : 'phase.openingGestureWithheld'], { useInnerText: true });
+      await expect(scene).not.toHaveAttribute('data-opening-started');
+      await expect(scene).toHaveAttribute('data-picture', 'android');
+      await expect(scene.locator('img.wallpaper')).not.toHaveAttribute('src');
+      await expect(scene.locator('figcaption')).toBeVisible();
+      await expect(scene.locator('figcaption')).toHaveText(t['phase.openingCaption'].replace('{os}', device.android), { useInnerText: true });
+      const fallback = scene.locator('.image-fallback');
+      await expect(fallback.locator('[data-image-status="unavailable"]'))
+        .toHaveText(t['phase.openingWithheld'], { useInnerText: true });
+      await expect(fallback.locator('a[href]')).toHaveCount(1);
+      const guide = fallback.getByRole('link', { name: t['phase.seeGuide'], exact: true });
+      await guide.press('Enter');
+      await page.waitForURL(url => url.pathname === '/' + lang + '/docs/' && url.hash === '#guides');
+      await expect(page.locator('main #guides')).toHaveCount(1);
+    }
+  });
+});
 
 test.describe('Hero under reduced motion', () => {
   test.use({ reducedMotion: 'reduce' });

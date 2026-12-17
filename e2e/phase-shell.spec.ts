@@ -472,6 +472,15 @@ test('N.actions: closed-sheet 390→761 keeps each dock task focused and fully v
         const current = page.locator(wide);
         await expect(current).toBeVisible();
         await focusHalo(current);
+        if (home && wide === download) {
+          await expect.poll(() => current.evaluate(el => {
+            const mast = document.querySelector('header.site-nav--persistent');
+            if (!mast || getComputedStyle(mast).position !== 'sticky' || document.activeElement !== el) return false;
+            const style = getComputedStyle(el);
+            const halo = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+            return el.getBoundingClientRect().top - halo >= mast.getBoundingClientRect().bottom;
+          }), { message: 'Focused Home Download outline clears the sticky mast' }).toBe(true);
+        }
         if (mobile !== wide) {
           await expect(old).toBeHidden();
           await expect(old).not.toBeFocused();

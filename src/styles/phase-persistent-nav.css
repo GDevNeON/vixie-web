@@ -1,0 +1,46 @@
+/* Keep the original mast in flow on wide screens. The compact shell still
+   hands off to its original bottom dock at 760px and below. */
+@media (width > 760px) {
+  .site-nav.site-nav--persistent {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 6;
+    background-color: var(--color-canvas);
+  }
+
+  :root {
+    /* Focusing a sticky control must not scroll the content behind it. */
+    scroll-padding-block-start: 0;
+  }
+
+  :is(main#main, main#main [id], #site_footer) {
+    /* Initial hashes and no-JS arrivals get a reserve before any measurement. */
+    scroll-margin-block-start: calc(
+      var(--persistent-mast-height, 2 * var(--space-7) + 1px) + var(--space-5)
+    );
+  }
+}
+
+/* Keep the mast's underline and ink feedback, not its pressed rectangle. */
+.site-nav--persistent .mast a.logo:active {
+  box-shadow: none;
+  color: var(--color-accent-text);
+}
+
+.site-nav--persistent .mast a.logo:active:not(:focus-visible),
+.site-nav--persistent .mast a.logo[data-mast-pointer] {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Pointer-down on an already focused link can leave :focus-visible set. */
+.site-nav--persistent .mast a.logo:focus-visible:not([data-mast-pointer]) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: var(--space-1);
+}
+
+@media (forced-colors: active) {
+  .site-nav--persistent .mast a.logo:focus-visible:not([data-mast-pointer]) {
+    outline-color: Highlight;
+  }
+}

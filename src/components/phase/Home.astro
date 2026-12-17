@@ -7,9 +7,14 @@ import Scene from './Scene.astro'
 import Icon from './Icon.astro'
 import '../../styles/story.css'
 import '../../styles/playback.css'
+import '../../styles/phase-owner-home.css'
 interface Props {lang:Locale}
 const {lang}=Astro.props
 const {t,link}=copy(lang)
+function openingTitle(key:'androidTitle'|'windowsTitle') {
+  const title=t(key)
+  return lang==='en' ? title.replace(/\bcompanion(?=[’']s\b)/,'com\u00adpanion') : title
+}
 const moments=['contact_before','contact_after','quiet_workspace'] as const
 const state = setupForBuild(review)
 const showSetup = state === 'complete' || state === 'review'
@@ -20,9 +25,19 @@ const hasResponse = review && platforms.some(os =>
   sources[os+'_contact_before']?.source.src && sources[os+'_contact_after']?.source.src
 )
 ---
-<section id="wallpaper_intro" class="hero">
+<section id="wallpaper_intro" class="hero hero-wallpaper">
   <div class="hero-copy">
-    <h1 data-entrance="title"><span data-for="android">{t('androidTitle')}</span><span data-for="windows">{t('windowsTitle')}</span></h1>
+    <p class="opening-context label" data-motion-owner="A08">
+      {platforms.map(os => <span data-for={os}>
+        <span data-opening-context="app">{t(sources[os+'_wallpaper_dozing']?.source.src ? 'openingGestureNoArt' : 'openingGestureWithheld')}</span>
+        {sources[os+'_wallpaper_dozing']?.source.src &&
+          <span data-opening-context="illustration">{t('openingGesture')}</span>}
+      </span>)}
+    </p>
+    <h1 data-entrance="title">
+      <span data-for="android">{openingTitle('androidTitle')}</span>
+      <span data-for="windows">{openingTitle('windowsTitle')}</span>
+    </h1>
     <p class="lead">{t('intro')}</p>
     <Choices lang={lang} group="intro"/>
     <Actions lang={lang} home>
@@ -31,7 +46,7 @@ const hasResponse = review && platforms.some(os =>
       </p>
     </Actions>
   </div>
-  <div class="hero-art"><Scene lang={lang} kind="wallpaper_dozing" hero/></div>
+  <div class="hero-art"><Scene lang={lang} kind="wallpaper_dozing" hero homeOpening/></div>
 </section>
 <section id="companion_response">
   <h2>{t('response')}</h2>

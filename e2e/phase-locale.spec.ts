@@ -105,8 +105,8 @@ async function paragraphStart(paragraph: Locator) {
     if (!first) return false;
     const scroller = document.scrollingElement!;
     const naturalLimit = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1;
-    return first.top >= -1 && (box.top <= 48 || naturalLimit) &&
-      first.bottom <= (bar?.top ?? innerHeight) + 1;
+    const mast = document.querySelector('header.site-nav--persistent'); const top = mast && getComputedStyle(mast).position === 'sticky' ? mast.getBoundingClientRect().bottom : 0;
+    return first.top >= top - 1 && (box.top <= top + 48 || naturalLimit) && first.bottom <= (bar?.top ?? innerHeight) + 1;
   })).toBe(true);
 }
 
@@ -517,7 +517,7 @@ test('L.overflow: cold deep links keep the exact paragraph through a keyboard sh
           await arrived(page, lang, route, 'windows', hash);
           const subject = page.locator(hash);
           if (review) {
-            await expect.poll(() => subject.evaluate(el => Math.abs(el.getBoundingClientRect().top - 24)))
+            await expect.poll(() => subject.evaluate(el => { const mast = document.querySelector('header.site-nav--persistent')!; const top = getComputedStyle(mast).position === 'sticky' ? Math.ceil(mast.getBoundingClientRect().bottom) : 0; return Math.abs(el.getBoundingClientRect().top - top - 24); }))
               .toBeLessThanOrEqual(3);
             await expect(subject).toHaveText(copy[lang][index === 0 ? 'phase.articlePathsBody' : 'phase.articlePreview']);
           } else {
@@ -528,8 +528,8 @@ test('L.overflow: cold deep links keep the exact paragraph through a keyboard sh
           expect(await saved(page, 'reduce')).toBeNull();
           const initialScroll = await page.evaluate(() => scrollY);
           const opener = page.locator('#actions-menu');
-          if (width <= 760) await expect(opener).toBeInViewport({ ratio: .99 });
-          // Natural keyboard focus may reveal the non-docked mast in landscape.
+          await expect(opener).toBeInViewport({ ratio: .99 });
+          // The persistent top mast and the compact bottom dock stay in reach.
           await opener.press('Enter');
           const modal = page.locator('#sheet:modal');
           await expect(modal).toBeVisible();
@@ -550,7 +550,7 @@ test('L.overflow: cold deep links keep the exact paragraph through a keyboard sh
           }
           const link = page.locator('#sheet-language');
           await expect(link).toBeFocused();
-          if (width <= 760) {
+          {
             expect(Math.abs(await page.evaluate(() => scrollY) - initialScroll)).toBeLessThanOrEqual(1);
           }
           const effective = reduce ? 'reduce' : 'normal';

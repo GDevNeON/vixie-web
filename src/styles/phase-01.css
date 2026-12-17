@@ -251,8 +251,16 @@ footer {border-top:1px solid var(--color-divider);padding-block:var(--space-sect
 .help summary::-webkit-details-marker {display:none;}
 .help details[open] summary .glyph {transform:rotate(180deg);}
 .help summary { gap:var(--space-2); }
-.help summary:is(:active,:focus-visible),
-.help section:is(:target,:focus-within) > h2 { text-decoration:underline 1px currentColor;text-underline-offset:var(--space-1); }
+.help summary:is(:active,:focus-visible) { text-decoration:underline 1px currentColor;text-underline-offset:var(--space-1); }
+.help section > h2 { position:relative; }
+.help section > h2::before {
+  content:"";position:absolute;pointer-events:none;
+  inset-block-start:.28em;inset-inline-start:calc(-1 * var(--space-2));
+  block-size:.55em;border-inline-start:1px solid currentColor;
+  transform:scaleY(0);transform-origin:top;
+  transition:transform var(--dur-hover) var(--ease);
+}
+.help section:is(:target,:focus-within) > h2::before { transform:scaleY(1); }
 .help details p { position:relative; }
 .help details p::before {
   content:"";
@@ -572,21 +580,15 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 
 /* One resting composition; entry affects the registration marks only.
    Local focus and selection remain visible even without motion. */
-.hero h1,.hero .lead { position:relative; }
-.hero h1::after,.hero .lead::after {
-  content:"";position:absolute;left:0;bottom:0;
-  width:var(--space-8);height:1px;pointer-events:none;
-  transform-origin:left;background:var(--color-text);
+.hero h1 { position:relative; }
+.hero h1::after {
+  content:"";position:absolute;pointer-events:none;
+  inset-block-start:.24em;inset-inline-start:calc(-1 * var(--space-2));
+  inline-size:1px;block-size:.52em;
+  transform-origin:top;background:var(--color-text);
   transition:background-color var(--dur-hover) var(--ease);
 }
-.hero h1:lang(vi)::after { bottom:-.1em; }
-.hero .lead::after { width:var(--space-6);background:transparent; }
-@container opening (width < 57rem) {
-  .hero h1::after { left:calc(50% - var(--space-6)); }
-  .hero .lead::after { left:calc(50% - var(--space-4)); }
-}
-.hero:is(:target,:focus-within) h1::after { background:var(--color-accent); }
-.hero:is(:target,:focus-within) .lead::after { background:var(--color-text-muted); }
+.hero:is(:target,:focus-within) h1::after { background:var(--color-focus-ring); }
 .hero:has(.intro input[value=windows]:checked):not(:target,:focus-within) h1::after {
   background:var(--color-text-muted);
 }
@@ -611,7 +613,7 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 .platforms label:has(:checked) .hint,
 .platforms label:focus-within .hint { text-decoration-color:var(--color-text-muted); }
 .scene .art { outline:1px solid transparent;outline-offset:-1px; }
-main.wrap:focus .hero h1::after { background:var(--color-accent); }
+main.wrap:focus-visible .hero h1::after { background:var(--color-focus-ring); }
 .scene .art,.scene figcaption { transition:outline-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease); }
 .scene .launcher span,.scene .pointer,.scene .chat-shape {
   outline:1px solid transparent;outline-offset:1px;
@@ -704,12 +706,20 @@ main.wrap:focus .hero h1::after { background:var(--color-accent); }
 .site-nav :is(a:not(.primary,.logo),button):focus-visible { text-decoration:underline; }
 .skip:focus-visible { box-shadow:inset 0 0 0 1px var(--color-focus-ring); }
 .sheet-body nav a:focus-visible { background:var(--color-surface-alt); }
-.mast .logo::after,.sheet-top h2::after,.skip::after {
+.mast .logo::after,.skip::after {
   content:"";position:absolute;left:0;bottom:0;width:100%;height:1px;
   background:currentColor;transform:scaleX(0);transform-origin:left;
   transition:transform var(--dur-hover) var(--ease);
 }
-.mast .logo:focus-visible::after,.sheet-body:focus-within .sheet-top h2::after,.skip:focus::after { transform:scaleX(1); }
+.mast .logo:focus-visible::after,.skip:focus::after { transform:scaleX(1); }
+.sheet-top h2::after {
+  content:"";position:absolute;pointer-events:none;
+  inset-block-start:.2em;inset-inline-start:calc(-1 * var(--space-1));
+  block-size:.65em;border-inline-start:1px solid currentColor;
+  transform:scaleY(0);transform-origin:top;
+  transition:transform var(--dur-hover) var(--ease);
+}
+.sheet-body:focus-within .sheet-top h2::after { transform:scaleY(1); }
 @media (hover:hover) and (pointer:fine) {
   .mast .logo:hover::after { transform:scaleX(.65); }
 }

@@ -3,11 +3,12 @@ import Icon from './Icon.astro'
 import { copy, platforms, type Locale, type Platform } from './content'
 import { media, type SceneKind } from './media'
 
-interface Props { lang: Locale; kind: SceneKind; hero?: boolean }
-const { lang, kind, hero } = Astro.props
+interface Props { lang: Locale; kind: SceneKind; hero?: boolean; homeOpening?: boolean }
+const { lang, kind, hero, homeOpening } = Astro.props
 const { t, link } = copy(lang)
 const isCard = kind.startsWith('contact_') || kind === 'quiet_workspace'
 const [android, windows] = await Promise.all([media('android', kind), media('windows', kind)])
+const posters = { android, windows }
 const androidAlt = t(android.altKey, android.os)
 const windowsAlt = t(windows.altKey, windows.os)
 const apps = ['mail', 'image', 'globe', 'calendar', 'camera']
@@ -26,9 +27,10 @@ const registration: Record<SceneKind, Record<Platform, readonly [number, number]
 const seam = registration[kind]
 ---
 <figure class:list={['scene', kind, { opening: hero, still: isCard }]} data-scene data-picture="android"
+  data-home-opening={homeOpening || undefined}
   data-motion-owner={hero ? 'A11 A12' : undefined}>
   <figcaption class="label" data-motion-owner={hero ? 'A11' : undefined}>
-    {platforms.map(os => <span data-for={os}>{t('simulation', os)}</span>)}
+    {platforms.map(os => <span data-for={os}>{t(homeOpening ? 'openingCaption' : 'simulation', os)}</span>)}
   </figcaption>
   <div class="art failed" data-motion-owner={hero ? 'A11 A12' : undefined}>
     <img class="wallpaper" data-entrance={hero ? 'art' : undefined}
@@ -55,12 +57,19 @@ const seam = registration[kind]
   </div>
   <div class="image-fallback" data-motion-owner={hero ? 'A11' : undefined}>
     <p>
-      <span data-image-status="unavailable">{t('imageError')}</span>
+      <span data-image-status="unavailable">
+        {homeOpening ? <>
+          <span class="opening-default-reason">{t('openingWithheld')}</span>
+          <span class="opening-started-reason">
+            {platforms.map(os => <span data-for={os}>{t(posters[os].light ? 'imageError' : 'openingWithheld')}</span>)}
+          </span>
+        </> : t('imageError')}
+      </span>
       <span data-image-status="loading">{t('imageLoading')}</span>
       <span data-description>{androidAlt}</span>
     </p>
     <div class="fallback-actions">
-      {kind !== 'wallpaper_applied' && <a class="secondary" href={link.setup}>{t('setupLink')}</a>}
+      {!homeOpening && kind !== 'wallpaper_applied' && <a class="secondary" href={link.setup}>{t('setupLink')}</a>}
       <a class="secondary" href={link.guides}>{t('seeGuide')}</a>
     </div>
   </div>
@@ -92,6 +101,7 @@ const seam = registration[kind]
           if (os !== 'android' && os !== 'windows') return
           const source = picture.dataset[os]
           if (changing && scene.dataset.picture === os) return
+          if (scene.hasAttribute('data-home-opening')) scene.setAttribute('data-opening-started', '')
           picture.onload = picture.onerror = null
           if (changing) picture.removeAttribute('src')
           delete scene.dataset.ready
@@ -134,3 +144,12 @@ const seam = registration[kind]
     }
   </script>}
 </figure>
+
+<style>
+  /* Before the existing inline loader starts, say only that art isn't shown.
+     Once started, the selected platform determines the reason. */
+  [data-home-opening]:not([data-opening-started]) .opening-started-reason,
+  [data-home-opening][data-opening-started] .opening-default-reason {
+    display:none;
+  }
+</style>

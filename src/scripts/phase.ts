@@ -1,5 +1,6 @@
 import {releases} from './releases'
 import {ease,installReferenceReveals,motion as reduced} from './reveals'
+import {installOwnerMotion} from './phase-owner-motion'
 import {playback} from 'virtual:vixie-preview'
 import {devices, type Platform} from '../components/phase/content'
 
@@ -80,6 +81,8 @@ async function init(){
 if (errorRoot && localePrefix && (localePrefix === 'vi' || missingAndroid)) await localizeFallback()
 const recovery = document.body.dataset.page === '404'
 const phone=matchMedia('(max-width:760px)')
+const mast=document.querySelector<HTMLElement>('.site-nav--persistent')
+const mastLogo=mast?.querySelector<HTMLAnchorElement>('.mast a.logo')
 const theme=matchMedia('(prefers-color-scheme:dark)')
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
 const slot=document.querySelector<HTMLElement>('.action-slot')!
@@ -147,8 +150,19 @@ function dismiss(restore = true) {
 }
 function restoreShellFocus(target: HTMLElement) {
   target.focus({ preventScroll:true })
-  const r = target.getBoundingClientRect()
-  if (r.y < 6 || r.bottom > innerHeight - 6) target.scrollIntoView({ block:'nearest' })
+  const rect = target.getBoundingClientRect()
+  const viewport = window.visualViewport
+  const viewTop = viewport?.offsetTop ?? 0
+  const viewBottom = viewTop + (viewport?.height ?? innerHeight)
+  const top = Math.max(viewTop, mast?.contains(target) ? viewTop : mastBottom()) + 8
+  const bottom = Math.min(viewBottom, bar.classList.contains('docked') && !bar.contains(target)
+    ? bar.getBoundingClientRect().top : viewBottom) - 8
+  // A formerly docked target must not land behind the sticky mast. Only
+  // this explicit handoff may move the page; normal scroll stays native.
+  if (rect.height > bottom - top) return
+  const dy = rect.top < top ? Math.floor(rect.top - top) :
+    rect.bottom > bottom ? Math.ceil(rect.bottom - bottom) : 0
+  if (dy) scrollBy({ top:dy, behavior:'instant' })
 }
 function afterClose() {
   if (sheet.hasAttribute('open')) return
@@ -517,13 +531,17 @@ let lastBarWidth = 0
 let compactShell = phone.matches
 // Native End resolves its target before the first docking frame adds the
 // bottom inset. Keep that original target for this one keyboard gesture.
-let endArrival: { event: KeyboardEvent; oldBottom: number; until: number; newBottom?: number } | undefined
+const hasNativeScrollEnd = 'onscrollend' in document
+let endArrival: { event: KeyboardEvent; oldBottom: number; until: number; newBottom?: number; nativeSettled?: boolean } | undefined
 function clearEndArrival() { endArrival = undefined }
 function ordinaryViewport() {
   const view = window.visualViewport
   return !view || (view.scale === 1 && Math.abs(view.height - innerHeight) <= 1 && Math.abs(view.offsetTop) <= 1)
 }
 document.addEventListener('keydown', event => {
+  if (event.isTrusted && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      !['Control','Alt','Meta','Shift'].includes(event.key) && mastLogo?.hasAttribute('data-mast-pointer') &&
+      !mastLogo.matches(':active')) mastLogo.removeAttribute('data-mast-pointer')
   clearEndArrival()
   if (event.key !== 'End' || !event.isTrusted || event.defaultPrevented || event.repeat ||
       event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !phone.matches ||
@@ -548,20 +566,32 @@ function finishEndArrival() {
     clearEndArrival()
     return false
   }
-  if (Math.abs(scrollY - arrival.oldBottom) > 1) return false
+  // Do not replace Chromium's in-flight End scroll with an instant one.
+  // A following native key must be free to start its own scroll.
+  if ((hasNativeScrollEnd && !arrival.nativeSettled) || Math.abs(scrollY - arrival.oldBottom) > 1) return false
   clearEndArrival()
   scrollTo({ top: bottom, behavior: 'instant' })
   return true
 }
+mastLogo?.addEventListener('blur', () => mastLogo.removeAttribute('data-mast-pointer'))
 document.addEventListener('pointerdown', event => {
   clearEndArrival()
+  // Chromium can retain :focus-visible when a keyboard-focused link is
+  // pressed again with the mouse. Render this brand halo for keyboard only.
+  if (event.isTrusted && event.button === 0 && event.target instanceof Node && mastLogo?.contains(event.target)) {
+    mastLogo.setAttribute('data-mast-pointer','')
+  }
   if (!(event.target instanceof Element) || !event.target.closest('.action-bar,.mast .utilities')) lastAction = null
 }, { capture:true })
 document.addEventListener('wheel', clearEndArrival, { capture:true, passive:true })
 document.addEventListener('touchstart', clearEndArrival, { capture:true, passive:true })
-document.addEventListener('scrollend', () => {
-  if (endArrival) finishEndArrival()
-  clearEndArrival()
+document.addEventListener('scrollend', event => {
+  const arrival = endArrival
+  if (!arrival || !event.isTrusted || event.target !== document) return
+  if (Math.abs(scrollY - arrival.oldBottom) > 1) { clearEndArrival(); return }
+  // This can precede the first dock measurement. Keep it on this gesture.
+  arrival.nativeSettled = true
+  finishEndArrival()
 }, { passive:true })
 document.addEventListener('visibilitychange', clearEndArrival)
 addEventListener('hashchange', clearEndArrival)
@@ -574,7 +604,17 @@ function scheduleDock(forceMeasure = false) {
     dock()
   })
 }
+function mastBottom() {
+  return mast && !phone.matches ? Math.max(0, Math.ceil(mast.getBoundingClientRect().bottom)) : 0
+}
+function measureMast() {
+  const measured = mastBottom() + 'px'
+  if (root.style.getPropertyValue('--persistent-mast-height') !== measured) {
+    root.style.setProperty('--persistent-mast-height', measured)
+  }
+}
 function dock() {
+  measureMast()
   const breakpointChanged = compactShell !== phone.matches
   compactShell = phone.matches
   const wasDocked = bar.classList.contains('docked')
@@ -606,16 +646,15 @@ function dock() {
   const insetChanged = root.style.getPropertyValue('--dock') !== inset + 'px'
   if (insetChanged) {
     root.style.setProperty('--dock', inset + 'px')
-    // Preserve an already reached end when the measured inset changes.
-    if (atEnd && !sheet.open) {
-      clearEndArrival()
-      scrollTo(0, root.scrollHeight)
-    } else if (endArrival && !wasDocked && fixed) {
+    if (endArrival && !wasDocked && fixed) {
       const nextBottom = root.scrollHeight - innerHeight
       const gain = nextBottom - endArrival.oldBottom
       if (!keyboard && Math.abs(bottomBeforeInset - endArrival.oldBottom) <= 1 &&
           gain > 0 && Math.abs(gain - inset) <= 2) endArrival.newBottom = nextBottom
       else clearEndArrival()
+    } else if (atEnd && !sheet.open && !endArrival) {
+      // Preserve an ordinary already reached end when its inset changes.
+      scrollTo(0, root.scrollHeight)
     }
   }
   const completedEnd = finishEndArrival()
@@ -642,6 +681,17 @@ function dock() {
     dockMotion.id = 'vixie:dock'
   }
 }
+function clearTop(target: HTMLElement) {
+  if (!mast || phone.matches || sheet.open || mast.contains(target) || target.id === 'main' ||
+      target === document.body || !visible(target) || target.hasAttribute('data-focus-without-scroll')) return
+  const rect = (target.closest('label') ?? target).getBoundingClientRect()
+  const edge = mastBottom() + 8
+  // Do not take reading position from deliberately offscreen focus. Only
+  // clear a live target that the sticky band partially or fully covers.
+  if (rect.top < edge && rect.bottom > 0 && rect.height <= innerHeight - edge - 8) {
+    scrollBy({ top: Math.floor(rect.top - edge), behavior:'instant' })
+  }
+}
 function clearBottom(target: HTMLElement, shifted = false) {
   if (!bar.classList.contains('docked') || sheet.open || bar.contains(target) ||
       target.id === 'main' || target === document.body || !visible(target) ||
@@ -664,6 +714,7 @@ if (typeof ResizeObserver === 'function') {
   const observer = new ResizeObserver(() => scheduleDock())
   observer.observe(bar)
   observer.observe(slot)
+  if (mast) observer.observe(mast)
 }
 document.fonts?.ready.then(() => scheduleDock(true))
 document.addEventListener('focusin', event => {
@@ -671,6 +722,7 @@ document.addEventListener('focusin', event => {
   const target = event.target
   if (!(target instanceof HTMLElement)) return
   lastAction = target.closest('.action-bar,.mast .utilities') ? target : null
+  clearTop(target)
   clearBottom(target)
 })
 dock()
@@ -690,13 +742,14 @@ let readingFrame = 0
 function trackReading() {
   readingFrame = 0
   if (sheet.open) return
+  const edge = mastBottom()
   const candidates = lines.flatMap(el => {
     const { top, bottom } = el.getBoundingClientRect()
-    return bottom > 8 && top <= 48 ? [{ el, top }] : []
+    return bottom > edge + 8 && top <= edge + 48 ? [{ el, top }] : []
   })
-  // Native anchors and translated restores place the new line at 24px.
-  // Do not mistake the last sliver of the preceding line for that arrival.
-  const aligned = candidates.find(row => Math.abs(row.top - 24) <= 1)
+  // Follow the first rendered line below the persistent mast or compact
+  // viewport top, not the hidden end of the preceding translated paragraph.
+  const aligned = candidates.find(row => Math.abs(row.top - (edge + 24)) <= 1)
   const line = (aligned ?? candidates[0])?.el
   if (!line || lastLine === line) return
   lastLine?.removeAttribute('data-reading-current')
@@ -721,7 +774,8 @@ function readingTarget(link: HTMLAnchorElement) {
   // choose a language must not erase the active section or disclosure.
   if (disclosures.some(el => el.open)) return destinations.get('troubleshooting') ?? explicit
   if (scrollY < 2) return explicit
-  const here = sections.filter(el => el.getBoundingClientRect().top <= 48 && visible(el)).at(-1)
+  const firstBand = mastBottom() + 48
+  const here = sections.filter(el => el.getBoundingClientRect().top <= firstBand && visible(el)).at(-1)
   if (here && (here.id !== 'wallpaper_intro' || explicit === here)) return here
   return explicit
 }
@@ -764,6 +818,7 @@ if (!recovery && transient.some(key => arrival.searchParams.has(key))) {
   history.replaceState(history.state, '', arrival)
   setLinks(current())
 }
+installOwnerMotion(earlyChoice || !!origin)
 if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
   const indexes = field('expanded')?.split(',') ?? []
   if (indexes.length <= disclosures.length && indexes.every((value,i) =>
@@ -771,8 +826,9 @@ if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
     for (const value of indexes) disclosures[+value].open = true
   }
   function restoreReading() {
+    measureMast()
     if (destination) {
-      scrollTo(0, Math.max(0, scrollY + destination.getBoundingClientRect().top - 24))
+      scrollTo(0, Math.max(0, scrollY + destination.getBoundingClientRect().top - mastBottom() - 24))
       trackReading()
     }
     dock()
@@ -785,7 +841,8 @@ if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
     const control = visible(origin!) ? origin : languages.find(visible)
     if (control) {
       const rect = control.getBoundingClientRect()
-      if (trigger || (rect.top >= 0 && rect.bottom <= innerHeight)) {
+      const top = mast?.contains(control) ? 0 : mastBottom()
+      if (trigger || (rect.top >= top && rect.bottom <= innerHeight)) {
         control.focus({ preventScroll:true })
         // Native fragment traversal and focus restoration can finish on
         // different turns. Reclaim only a blank focus handoff, never a

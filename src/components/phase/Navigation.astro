@@ -1,5 +1,6 @@
 ---
 import Wordmark from '../cinematic-world/Wordmark.astro'
+import '@/styles/phase-persistent-nav.css'
 import Icon from './Icon.astro'
 import Actions from './Actions.astro'
 import {useTranslations} from '@/i18n/utils'
@@ -19,7 +20,7 @@ const sheetGroups=[
   ['menuResources','sheet-resources-title',['help','explore','trouble','creator']],
 ] as const
 ---
-<header class:list={['site-nav',{inside:!home}]} data-motion-owner="A03">
+<header class:list={['site-nav','site-nav--persistent',{inside:!home}]} data-motion-owner="A03">
   <div class="wrap mast" data-motion-owner="A03">
     <a class="logo" data-motion-owner="A03" href={link.home} aria-label={'VixieAI · '+t('home')}
       aria-current={currentPage('home')}><Wordmark /></a>

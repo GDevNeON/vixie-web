@@ -433,11 +433,14 @@ async function reviewOpeningSamples(page: Page, reports: VisualAudit[]) {
       await expect(scene).toHaveAttribute('data-pending', 'windows');
       await expect(scene.locator('[data-image-status=loading]')).toBeVisible();
       await expect(page.locator('.hero [data-download]')).toHaveAttribute('href', '/vi/download/?platform=windows');
+      await assertOpeningContext(page, 'vi', 'windows', 'app');
       await record(page, 'home', 'early-new-poster-held', reports);
       bitmap.resolve();
       await expect(scene).toHaveAttribute('data-unavailable', 'windows');
       await expect(scene.locator('[data-image-status=unavailable]')).toBeVisible();
       expect(await scene.locator('[data-description]').innerText()).not.toBe('');
+      await assertOpeningContext(page, 'vi', 'windows', 'app');
+      await assertOpeningRecovery(page, 'vi', 'windows', 'failed');
       await record(page, 'home', 'early-new-poster-failed', reports);
     } finally {
       await page.unroute(intercept, holdImage);
@@ -600,4 +603,239 @@ test.describe('touch dock locale', () => {
     expect((await localeStyle(link)).travel).toBe(0);
     await expect(link).toHaveAccessibleName(languages.vi);
   });
+});
+
+const openingContext = '#wallpaper_intro > .hero-copy > p.opening-context.label';
+const homeOpening = '#wallpaper_intro > .hero-art > figure.opening[data-home-opening]';
+const contextVariant = (os: 'android' | 'windows', kind: 'app' | 'illustration') =>
+  openingContext + ' > span[data-for=' + os + '] > span[data-opening-context=' + kind + ']';
+
+async function assertOpeningContext(page: Page, lang: 'en' | 'vi', os: 'android' | 'windows',
+  kind: 'app' | 'illustration' | 'withheld') {
+  const t = lang === 'en' ? en : vi;
+  const phrase = t[kind === 'illustration' ? 'phase.openingGesture' :
+    kind === 'withheld' ? 'phase.openingGestureWithheld' : 'phase.openingGestureNoArt'];
+  const context = page.locator(openingContext);
+  const selected = page.locator(contextVariant(os, kind === 'withheld' ? 'app' : kind));
+  await expect(context).toBeVisible();
+  await expect(selected).toBeVisible();
+  await expect(selected).toHaveText(phrase);
+  await expect(context.locator('[data-opening-context]:visible')).toHaveCount(1);
+  await expect(context.locator('a[href],button,input,[tabindex],[contenteditable]')).toHaveCount(0);
+  await expect(page.locator(openingContext + ' + h1')).toBeVisible();
+  await expect(page.locator(homeOpening + ' > figcaption > span[data-for=' + os + ']'))
+    .toHaveText(t['phase.openingCaption'].replace('{os}', os === 'android' ? 'Android' : 'Windows'));
+}
+
+test('A08: Opening context names the app and only identifies an available illustration', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const lang of ['en', 'vi'] as const) {
+    for (const os of ['android', 'windows'] as const) {
+      await ready(page, '/' + lang + '/?platform=' + os);
+      if (review) {
+        await expect(page.locator(picture)).toHaveAttribute('data-ready', os);
+        await expect(page.locator(picture)).toHaveAttribute('data-picture', os);
+      } else {
+        await assertOpeningRecovery(page, lang, os, 'withheld');
+      }
+      await assertOpeningContext(page, lang, os, review ? 'illustration' : 'withheld');
+    }
+  }
+});
+
+async function assertOpeningRecovery(page: Page, lang: 'en' | 'vi', os: 'android' | 'windows',
+  reason: 'withheld' | 'failed', enhanced = true) {
+  const t = lang === 'en' ? en : vi;
+  const fallback = page.locator(homeOpening + ' > .image-fallback');
+  const cause = fallback.locator('[data-image-status=unavailable]:visible');
+  const guides = fallback.getByRole('link', { name: t['phase.seeGuide'], exact: true });
+  await expect(cause).toHaveText(t[reason === 'withheld' ? 'phase.openingWithheld' : 'phase.imageError'],
+    { useInnerText: true });
+  await expect(fallback.getByRole('link')).toHaveCount(1);
+  await expect(guides).toHaveAttribute('href', '/' + lang + '/docs/' + (enhanced ? '?platform=' + os : '') + '#guides');
+  await expect(fallback.locator('[data-description]')).not.toHaveText('');
+}
+
+test.describe('opening context before enhancement', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+
+  test('A08 A11: the no-script opening states withholding, not a fake failure or rendered illustration', async ({ page }) => {
+    for (const lang of ['en', 'vi'] as const) {
+      expect((await page.goto('/' + lang + '/'))?.status()).toBe(200);
+      await assertOpeningContext(page, lang, 'android', review ? 'app' : 'withheld');
+      await assertOpeningRecovery(page, lang, 'android', 'withheld', false);
+    }
+  });
+});
+
+const responseRegister = 'vixie:owner-response-register';
+const moments = '#companion_response > .moments';
+const nearEdge = moments + ' > .moment[data-order="0"]';
+
+async function installResponseProbe(page: Page) {
+  await page.addInitScript(id => {
+    const animate = Element.prototype.animate;
+    const effects: Animation[] = [];
+    Reflect.set(window, 'responseRegisterEffects', effects);
+    Element.prototype.animate = function (frames, options) {
+      const effect = animate.call(this, frames, options);
+      // The production helper can assign an id immediately after animate().
+      queueMicrotask(() => {
+        if (effect.id !== id || effect.playState === 'idle') return;
+        effect.pause();
+        effect.currentTime = 0;
+        effects.push(effect);
+      });
+      return effect;
+    };
+  }, responseRegister);
+}
+
+const responseStarts = (page: Page) =>
+  page.evaluate(() => (Reflect.get(window, 'responseRegisterEffects') as Animation[]).length);
+
+async function wheelBy(page: Page, distance: number) {
+  if (!distance) return;
+  const y = await page.evaluate(() => scrollY);
+  await page.mouse.wheel(0, distance);
+  await expect.poll(() => page.evaluate(() => scrollY), { message: 'Native wheel must move the document' })
+    .toBeCloseTo(Math.max(0, y + distance), 0);
+}
+
+async function enterResponseSlowly(page: Page) {
+  const box = page.viewportSize()!;
+  await page.mouse.move(box.width / 2, box.height / 2);
+  const edge = page.locator(nearEdge);
+  for (let n = 0; n < 36; n++) {
+    const y = await edge.evaluate(el => Math.ceil(el.getBoundingClientRect().top));
+    if (y <= box.height - 80) return;
+    await wheelBy(page, Math.max(1, Math.min(48, y - box.height + 84)));
+  }
+  throw new Error('Native wheel never reached the first response card');
+}
+
+async function registerPaint(page: Page) {
+  return page.locator(moments).evaluate(el => {
+    const style = getComputedStyle(el, '::after');
+    const transform = style.transform === 'none' ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(style.transform);
+    return {
+      height: parseFloat(style.height) * Math.hypot(transform.m21, transform.m22), width: parseFloat(style.width),
+      background: style.backgroundImage, content: style.content, opacity: Number(style.opacity),
+    };
+  });
+}
+
+test('A13: a real response threshold owns one bounded rule, cancelled without moving the pair', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await installResponseProbe(page);
+  const full = new Set<string>();
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.resourceType() === 'fetch' && url.pathname.startsWith('/_astro/')) full.add(url.pathname);
+  });
+  await ready(page, '/en/?platform=android');
+  expect(await responseStarts(page), 'No response entrance before its real threshold').toBe(0);
+  const resting = await registerPaint(page);
+  expect(resting.height).toBeGreaterThanOrEqual(1);
+  expect(resting.height).toBeLessThanOrEqual(2.1);
+  expect(resting.opacity).toBeGreaterThan(0);
+  await enterResponseSlowly(page);
+  if (!review) await expect(page.locator(nearEdge + ' .image-fallback')).toBeVisible();
+
+  await expect.poll(() => responseStarts(page)).toBe(1);
+  const frames = await page.locator(moments).evaluate((el, name) => {
+    const effects = Reflect.get(window, 'responseRegisterEffects') as Animation[];
+    const animation = effects.find(a => a.id === name)!;
+    const effect = animation.effect as KeyframeEffect;
+    const time = effect.getTiming();
+    const sample = (fraction: number) => {
+      animation.currentTime = (time.delay ?? 0) + Number(time.duration) * fraction;
+      const style = getComputedStyle(el, '::after');
+      const transform = style.transform === 'none' ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(style.transform);
+      return {
+        painted: parseFloat(style.height) * Math.hypot(transform.m21, transform.m22),
+        width: parseFloat(style.width), background: style.backgroundImage,
+        position: Array.from(el.querySelectorAll(':scope > .moment')).map(item => {
+          const box = item.getBoundingClientRect();
+          return [box.x, box.y, box.width, box.height];
+        }),
+      };
+    };
+    const first = sample(.01), middle = sample(.5), last = sample(.99);
+    sample(.5);
+    return { first, middle, last, target: effect.target === el && effect.pseudoElement === '::after',
+      duration: Number(time.duration), delay: time.delay };
+  }, responseRegister);
+  expect(frames.target).toBe(true);
+  expect(frames.duration).toBe(820);
+  expect(frames.delay).toBe(0);
+  expect(frames.middle.width).toBeGreaterThan(0);
+  expect(frames.middle.background).not.toBe('none');
+  expect(frames.middle.painted).toBeLessThanOrEqual(16.1);
+  expect(frames.middle.painted - Math.max(frames.first.painted, frames.last.painted)).toBeGreaterThanOrEqual(4);
+  expect(frames.middle.position).toHaveLength(3);
+  for (const later of [frames.middle, frames.last]) {
+    later.position.forEach((rect, n) => rect.forEach((v, i) =>
+      expect(Math.abs(v - frames.first.position[n][i])).toBeLessThanOrEqual(1)));
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
+  await expect.poll(() => page.evaluate(id => document.getAnimations().filter(a => a.id === id).length,
+    responseRegister)).toBe(0);
+  expect((await registerPaint(page)).height).toBeCloseTo(resting.height, 1);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'normal');
+  await wheelBy(page, -128);
+  await enterResponseSlowly(page);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await responseStarts(page), 'Native exit and return must not replay consumed entrance').toBe(1);
+  expect([...full], 'No speculative preview transfer from scrolling').toEqual([]);
+});
+
+test('A13: cold reduction consumes the entrance and never replays it after restoring motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await installResponseProbe(page);
+  await ready(page, '/vi/?platform=windows');
+  await enterResponseSlowly(page);
+  expect(await responseStarts(page)).toBe(0);
+  const still = await registerPaint(page);
+  expect(still.height).toBeGreaterThanOrEqual(1);
+  expect(still.height).toBeLessThanOrEqual(2.1);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'normal');
+  await wheelBy(page, -128);
+  await enterResponseSlowly(page);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await responseStarts(page)).toBe(0);
+  expect((await registerPaint(page)).height).toBeCloseTo(still.height, 1);
+});
+
+test('A13: direct anchor and fast native jump do not replay the response entrance', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await installResponseProbe(page);
+  await ready(page, '/en/?platform=windows#companion_response');
+  await expect(page.locator('#companion_response > h2')).toBeInViewport();
+  expect(await responseStarts(page)).toBe(0);
+  await ready(page, '/en/?platform=android');
+  await page.keyboard.press('End');
+  await expect(page.locator('#site_footer')).toBeInViewport();
+  // A visible footer can precede Chromium finishing the native End scroll.
+  await expect.poll(() => page.evaluate(async () => {
+    const root = document.scrollingElement!;
+    const positions: number[] = [];
+    const gaps: number[] = [];
+    for (let frame = 0; frame < 3; frame++) {
+      if (frame) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      positions.push(root.scrollTop);
+      gaps.push(Math.abs(root.scrollHeight - root.clientHeight - root.scrollTop));
+    }
+    return Math.max(...gaps, Math.max(...positions) - Math.min(...positions));
+  }), { message: 'Native End reaches the live bottom and remains there for two frames' })
+    .toBeLessThanOrEqual(1);
+  expect(await responseStarts(page), 'Fast native End must skip the response entrance').toBe(0);
+  await page.keyboard.press('Home');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await enterResponseSlowly(page);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await responseStarts(page)).toBe(0);
 });

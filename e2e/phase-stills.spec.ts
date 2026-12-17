@@ -78,19 +78,40 @@ async function expectFallback(page: Page, lang: Lang, os: OS, kind: Proof, scrip
   const figure = scene(page, kind);
   const fallback = figure.locator('.image-fallback');
   await expect(fallback).toBeVisible();
-  await expect(fallback).toContainText(strings[lang]['phase.imageError']);
+  const homeOpening = kind === hero;
+  if (homeOpening) {
+    await expect(figure).toHaveAttribute('data-home-opening');
+    const reason = scripted && eligible(os, kind) ? 'phase.imageError' : 'phase.openingWithheld';
+    await expect(fallback.locator('[data-image-status="unavailable"]'))
+      .toHaveText(strings[lang][reason], { useInnerText: true });
+    await expect(figure.locator('.art')).toBeHidden();
+    await expect(figure.locator('img.wallpaper')).not.toHaveAttribute('src');
+    for (const node of [figure, page.locator('#wallpaper_intro.hero-wallpaper')]) {
+      await expect(node).toBeVisible();
+      const { width, height } = await node.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return { width: box.width, height: box.height };
+      });
+      expect(width, 'opening stage width').toBeGreaterThan(0);
+      expect(height, 'opening stage height').toBeGreaterThan(0);
+    }
+    await expect(fallback.locator('a')).toHaveCount(1);
+  } else {
+    await expect(fallback).toContainText(strings[lang]['phase.imageError']);
+    await footprint(figure);
+  }
   await expect(fallback.locator('[data-description]')).toHaveText(description(lang, kind, os));
   await expect(figure.locator('img.wallpaper:visible')).toHaveCount(0);
-  await footprint(figure);
   if (scripted) {
     await expect(figure).toHaveAttribute('data-picture', os);
     await expect(figure).not.toHaveAttribute('data-pending');
     await expect(figure.locator('.art')).toHaveClass(/\bfailed\b/);
   }
-  for (const [fragment, path] of [['#guides', 'docs/'], ['#wallpaper_setup', '']] as const) {
+  const links = homeOpening ? [['#guides', 'docs/']] : [['#guides', 'docs/'], ['#wallpaper_setup', '']];
+  for (const [fragment, path] of links) {
     const link = fallback.locator('a[href$="' + fragment + '"]');
     await expect(link).toBeVisible();
-    await expect(link).toHaveAccessibleName(/\S/);
+    await expect(link).toHaveAccessibleName(homeOpening ? strings[lang]['phase.seeGuide'] : /\S/);
     const url = new URL(await link.getAttribute('href') ?? '', page.url());
     expect(url.origin + url.pathname + url.hash).toBe(new URL(page.url()).origin + '/' + lang + '/' + path + fragment);
     if (scripted) expect(url.searchParams.get('platform')).toBe(os);

@@ -1,0 +1,385 @@
+/* Bleed the opening only. Downstream sections keep the original wrap measure. */
+#main.wrap:has(> .hero-wallpaper) { width:100%; }
+#main.wrap:has(> .hero-wallpaper) > section:not(.hero-wallpaper) {
+  width:min(1440px, 100% - 2 * var(--space-gutter));
+  margin-inline:auto;
+}
+
+#wallpaper_intro.hero-wallpaper {
+  --wallpaper-field:var(--color-ink);
+  --wallpaper-type:#fff;
+  --wallpaper-small:#f7f7f5;
+  --wallpaper-key:var(--color-cyan);
+  --wallpaper-fit-height:max(10rem, 100svh - var(--mast-height) - 1px);
+  position:relative;
+  display:grid;
+  grid-template:minmax(min-content,1fr) auto / minmax(0,1fr);
+  align-items:center;
+  min-height:calc(100svh - var(--mast-height) - 1px);
+  height:auto;
+  gap:var(--space-5);
+  padding-block:clamp(2rem, 7svh, 5rem) var(--space-5);
+  background:var(--wallpaper-field);
+}
+
+/* One still, decoded by Scene as before. The scrim is independent of image
+   decoding and theme; even against white pixels, small type stays readable. */
+#wallpaper_intro.hero-wallpaper::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:1;
+  background:rgb(16 16 16 / .60);
+  pointer-events:none;
+}
+/* Keep the fixed dock outside the opening's paint layers. Only its in-flow
+   counterpart and the other foreground elements sit above the scrim. */
+.hero-wallpaper :is(.opening-context,h1,.lead,.intro,.opening figcaption,.opening .image-fallback),
+.hero-wallpaper .action-bar:not(.docked) {
+  position:relative;
+  z-index:2;
+}
+#wallpaper_intro.hero.hero-wallpaper figure.opening::before,
+#wallpaper_intro.hero.hero-wallpaper figure.opening::after {
+  z-index:2;
+  pointer-events:none;
+}
+.hero-wallpaper .hero-art,
+.hero-wallpaper .hero-art:not(:has(.failed)) {
+  grid-area:2/1;
+  position:static;
+  container:none;
+  width:min(1440px,100% - 2 * var(--space-gutter));
+  max-width:none;
+  min-height:0;
+  margin-inline:auto;
+  justify-self:center;
+}
+.hero-wallpaper .hero-art .opening {
+  position:static;
+  max-width:none;
+  width:100%;
+  margin:0;
+}
+.hero-wallpaper .opening .art,
+.hero-wallpaper .opening .art:not(.failed) {
+  position:absolute;
+  inset:0;
+  z-index:0;
+  width:min(100%,var(--wallpaper-plane-width));
+  height:min(100%,calc(var(--wallpaper-plane-width) * var(--wallpaper-height-ratio)));
+  aspect-ratio:auto;
+  margin:auto;
+  border-radius:0;
+  pointer-events:none;
+}
+.hero-wallpaper .opening .art.failed { display:none; }
+/* Center one real cover plane over the ink matte. At the narrowest allowed
+   shapes, Android sees x11–82%, Windows x33–90%; the short Android cut
+   keeps y31–68%. The hand, eyes and lighthouse share that protected area.
+   Sizing the art plane itself keeps the match-cut coordinates in sync. */
+.hero-wallpaper .opening[data-picture=android] {
+  --wallpaper-plane-width:min(100cqi,calc(var(--wallpaper-fit-height) * 1.8));
+  --wallpaper-height-ratio:2.1;
+}
+.hero-wallpaper .opening[data-picture=windows] {
+  --wallpaper-plane-width:min(100cqi,calc(var(--wallpaper-fit-height) * 2.3));
+  --wallpaper-height-ratio:1.17;
+}
+.hero-wallpaper .opening[data-picture=android] img.wallpaper { object-position:37% 49%; }
+.hero-wallpaper .opening[data-picture=windows] img.wallpaper { object-position:76% 50%; }
+
+/* Keep existing finite paper-cut hooks as small exposure-edge marks. */
+.hero-wallpaper .opening .art::before,
+.hero-wallpaper .opening .art::after {
+  height:1px;
+  width:var(--space-8);
+  background:var(--wallpaper-type);
+  box-shadow:none;
+}
+.hero-wallpaper .opening .art::before {
+  top:var(--space-4);
+  right:var(--space-gutter);
+}
+.hero-wallpaper .opening .art::after {
+  bottom:var(--space-4);
+  left:var(--space-gutter);
+}
+.hero-wallpaper .opening .cmyk {
+  top:var(--space-4);
+  bottom:auto;
+  left:var(--space-gutter);
+}
+.hero-wallpaper .opening[data-picture=windows] .launcher {
+  inset:var(--space-7) auto auto var(--space-gutter);
+  width:clamp(20px,3.2vw,40px);
+  gap:var(--space-2);
+  flex-flow:column nowrap;
+}
+.hero-wallpaper .opening[data-picture=windows] .launcher span {
+  display:block;
+  width:100%;
+  padding:0;
+}
+.hero-wallpaper .opening[data-picture=android] .launcher {
+  inset:auto 0 var(--space-8);
+  gap:var(--space-2);
+}
+.hero-wallpaper .opening[data-picture=android] .launcher span {
+  width:clamp(18px,3.2vw,36px);
+  padding:var(--space-1);
+}
+
+.hero-wallpaper .hero-copy {
+  grid-area:1/1;
+  display:block;
+  width:min(66rem,100% - 2 * var(--space-gutter));
+  margin-inline:auto;
+  text-align:center;
+}
+/* Reserve the longer cue on a reviewed route, but name an illustration only
+   while the selected device's decoded image is really on the stage. */
+.hero-wallpaper .opening-context {
+  max-width:100%;
+  margin:0 auto var(--space-2);
+  color:var(--wallpaper-small);
+  text-wrap:balance;
+}
+.hero-wallpaper .opening-context > [data-for] { display:grid; }
+.hero-wallpaper .opening-context [data-opening-context] { grid-area:1/1; }
+.hero-wallpaper .opening-context [data-opening-context="app"] {
+  visibility:var(--opening-context-app,visible);
+}
+.hero-wallpaper .opening-context [data-opening-context="illustration"] {
+  visibility:var(--opening-context-illustration,hidden);
+}
+.hero-wallpaper:has(.opening[data-picture=android][data-ready=android] .art:not(.failed)) .opening-context > [data-for=android]:has([data-opening-context="illustration"]),
+.hero-wallpaper:has(.opening[data-picture=windows][data-ready=windows] .art:not(.failed)) .opening-context > [data-for=windows]:has([data-opening-context="illustration"]) {
+  --opening-context-app:hidden;
+  --opening-context-illustration:visible;
+}
+#wallpaper_intro.hero-wallpaper h1 {
+  width:min(100%,20ch);
+  font:400 clamp(2.25rem,1.6rem + 3.6vw,5.125rem)/1.04 var(--font-primary);
+  letter-spacing:-.035em;
+  text-wrap:balance;
+  overflow-wrap:anywhere;
+  color:var(--wallpaper-type);
+  margin-inline:auto;
+}
+#wallpaper_intro.hero-wallpaper h1:lang(vi) { line-height:1.13; }
+#wallpaper_intro.hero-wallpaper h1:lang(en) { hyphens:none; }
+/* Permit the English title's syllable break at narrow measures without
+   reducing the reader's text size. Use only the copy's inner padding. */
+@media (width <= 760px) {
+  @container opening (width < 13rem) {
+    #wallpaper_intro.hero-wallpaper h1:lang(en) {
+      inline-size:calc(100% + 2 * var(--space-2));
+      margin-inline:calc(-1 * var(--space-2));
+      hyphens:manual;
+      overflow-wrap:break-word;
+      text-wrap:wrap;
+    }
+  }
+}
+#wallpaper_intro.hero-wallpaper h1::after { background:var(--wallpaper-type); }
+#wallpaper_intro.hero-wallpaper:is(:target,:focus-within) h1::after,
+#wallpaper_intro.hero-wallpaper:has(.intro input[value=windows]:checked) h1::after {
+  background:var(--wallpaper-key);
+}
+.hero-wallpaper .hero-copy > .lead {
+  margin:var(--space-5) auto 0;
+  color:var(--wallpaper-small);
+}
+.hero-wallpaper .hero-copy > .intro {
+  margin-block:var(--space-5);
+  color:var(--wallpaper-type);
+}
+.hero-wallpaper .intro label {
+  background:rgb(16 16 16 / .84);
+  border-color:var(--wallpaper-small);
+  --color-accent:var(--wallpaper-key);
+  --color-accent-text:var(--wallpaper-key);
+  --color-focus-ring:var(--wallpaper-type);
+}
+#wallpaper_intro.hero-wallpaper .intro label:has(:checked) {
+  background:var(--wallpaper-field);
+  border-color:var(--wallpaper-key);
+}
+#wallpaper_intro.hero-wallpaper .intro label:has(:checked) .choice-name {
+  color:var(--wallpaper-type);
+}
+.hero-wallpaper .intro .choice-name {
+  overflow-wrap:anywhere;
+  min-width:0;
+}
+
+.hero-wallpaper .action-slot { width:min(100%,34rem);margin-inline:auto; }
+.hero-wallpaper .action-bar:not(.docked) {
+  justify-content:center;
+  --color-focus-ring:var(--wallpaper-type);
+}
+.hero-wallpaper .action-bar:not(.docked) :is(.secondary,.icon-button,.dock-language,#availability) {
+  color:var(--wallpaper-small);
+}
+.hero-wallpaper .action-bar:not(.docked) .primary {
+  background:var(--wallpaper-type);
+  color:var(--wallpaper-field);
+  white-space:normal;
+}
+@media (hover:hover) and (pointer:fine) {
+  .hero-wallpaper .intro label:hover { background:var(--wallpaper-field); }
+  .hero-wallpaper .action-bar:not(.docked) .icon-button:hover { background:var(--wallpaper-field); }
+  .hero-wallpaper .action-bar:not(.docked) .primary:hover {
+    background:var(--wallpaper-small);
+    color:var(--wallpaper-field);
+  }
+}
+.hero-wallpaper .opening figcaption,
+.hero-wallpaper .opening:has(.art.failed) figcaption {
+  width:fit-content;
+  max-width:100%;
+  margin:0;
+  color:var(--wallpaper-small);
+  text-align:start;
+}
+.hero-wallpaper .opening .image-fallback:not([hidden]) {
+  width:min(100%,36rem);
+  margin:var(--space-2) auto 0;
+  border-color:var(--color-control-border);
+}
+.hero-wallpaper .opening:focus-within figcaption { text-decoration:underline dotted; }
+#wallpaper_intro.hero-wallpaper:focus-within .opening figcaption {
+  color:var(--wallpaper-type);
+  text-decoration:underline dotted;
+  text-underline-offset:var(--space-1);
+}
+
+/* Keep the desktop contact point clear. Keep the caption edge fixed across OS swaps. */
+@media (min-width:1024px) {
+  .hero-wallpaper .opening[data-picture=android] .launcher {
+    inset-inline:auto var(--space-gutter);
+    width:fit-content;
+  }
+  #wallpaper_intro.hero-wallpaper .opening figcaption {
+    margin-inline-start:auto;
+    text-align:end;
+  }
+}
+@media (width > 760px) {
+  #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) .primary { justify-self:end; }
+  @container opening-actions (width < 18rem) {
+    #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) {
+      grid-template-columns:minmax(0,1fr);
+    }
+    #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) .primary { justify-self:center; }
+  }
+}
+@media (max-width:760px) {
+  #wallpaper_intro.hero-wallpaper {
+    gap:var(--space-4);
+    padding-block:var(--space-6) var(--space-5);
+  }
+  .hero-wallpaper .hero-copy > .lead { margin-top:var(--space-4); }
+  .hero-wallpaper .hero-copy > .intro { margin-block:var(--space-4); }
+  .hero-wallpaper .opening[data-picture=windows] .launcher {
+    inset-inline-start:var(--space-2);
+    gap:var(--space-1);
+    width:var(--space-4);
+  }
+  .hero-wallpaper .hero-copy { padding-inline:var(--space-2); }
+}
+/* Give short phones the whole opening, including its caption. Keep both
+   cinematic edges clear and let controls stack again at larger text sizes. */
+@media (max-width:380px) and (max-height:720px) {
+  #wallpaper_intro.hero-wallpaper {
+    gap:var(--space-2);
+    padding-block:calc(var(--space-4) + var(--space-1));
+  }
+  .hero-wallpaper .hero-copy > .opening-context { margin-block-end:0; }
+  .hero-wallpaper .hero-copy > .lead { margin-top:var(--space-1); }
+  .hero-wallpaper .hero-copy > .intro { margin-block:var(--space-2); }
+  @container opening (width >= 18rem) {
+    .hero-wallpaper .hero-copy > .intro {
+      grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+  }
+  @container opening-actions (16rem <= width < 18rem) {
+    #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) {
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      grid-template-areas:"download compare" "availability availability" "lang menu";
+      gap:var(--space-2);
+    }
+    #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) > :is(a,button) {
+      justify-self:center;
+    }
+    :root:not(.js) #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) {
+      grid-template-areas:"download compare" "availability availability" "lang lang";
+    }
+  }
+}
+/* On short landscape screens, keep the real wallpaper centered and leave
+   the hand clear of the simulated controls. Compact the copy only when the
+   effective width supports two lanes at the reader's chosen text size. */
+@media (620px <= width < 1024px) and (max-height:460px) and (orientation:landscape) {
+  #wallpaper_intro.hero-wallpaper {
+    gap:var(--space-2);
+    padding-block:calc(var(--space-4) + var(--space-1));
+  }
+  .hero-wallpaper .opening[data-picture=android] .launcher {
+    inset-inline:auto var(--space-gutter);
+    width:fit-content;
+  }
+  .hero-wallpaper .opening[data-picture=windows] {
+    --wallpaper-plane-width:min(100cqi,calc(var(--wallpaper-fit-height) * 2.5));
+  }
+  #wallpaper_intro.hero-wallpaper .opening figcaption {
+    margin-inline-start:auto;
+    text-align:end;
+  }
+  @container opening (width >= 38rem) {
+    .hero-wallpaper .hero-copy {
+      display:grid;
+      grid-template:"context context" "title title" "support support" "choices actions" /
+        minmax(0,min(17rem,43%)) minmax(0,1fr);
+      align-self:start;
+      align-items:start;
+      gap:var(--space-2) var(--space-4);
+    }
+    .hero-wallpaper .hero-copy > .opening-context { grid-area:context;margin-block:0; }
+    #wallpaper_intro.hero-wallpaper h1 {
+      grid-area:title;
+      font-size:clamp(2rem,5vw,2.5rem);
+      width:min(100%,max(20ch,68%));
+    }
+    .hero-wallpaper .hero-copy > .lead { grid-area:support;margin-block:0; }
+    .hero-wallpaper .hero-copy > .intro {
+      grid-area:choices;
+      width:100%;
+      margin:0;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+    .hero-wallpaper .hero-copy > .intro label {
+      gap:var(--space-2);
+      padding-inline:var(--space-1);
+    }
+    .hero-wallpaper .hero-copy > .action-slot { grid-area:actions;width:100%;margin:0; }
+    #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) {
+      align-items:stretch;
+      row-gap:var(--space-2);
+    }
+    #wallpaper_intro.hero-wallpaper .action-bar:not(.docked) .primary {
+      min-height:var(--space-7);
+    }
+  }
+}
+@media (forced-colors:active) {
+  .hero-wallpaper .hero-copy,
+  .hero-wallpaper .opening figcaption {
+    background:Canvas;
+    color:CanvasText;
+  }
+}

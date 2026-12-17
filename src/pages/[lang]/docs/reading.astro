@@ -1,5 +1,6 @@
 ---
 import SiteLayout from '@/layouts/SiteLayout.astro'
+import Icon from '@/components/phase/Icon.astro'
 import {copy, type Locale} from '@/components/phase/content'
 import {review} from 'virtual:vixie-media'
 
@@ -9,7 +10,7 @@ export function getStaticPaths() {
 }
 
 const lang = Astro.params.lang as Locale
-const {t} = copy(lang)
+const {t,link} = copy(lang)
 const title = t('articleTitle')
 const sections = [
   ['articleDevice','articleDeviceBody','articleGesture'],
@@ -29,8 +30,43 @@ const sections = [
         {paragraphs.map((key,j) => <p id={'paragraph-'+i+'-'+j}>{t(key)}</p>)}
       </section>
     ))}
+    <a id="reading-back" class="secondary reading-back" data-motion-owner="A20"
+      href={link.help} data-back-label={t('articleBack')}>
+      <Icon name="arrow-left" />
+      <span>{t('articleBackToHelp')}</span>
+    </a>
   </section>
 </SiteLayout>
+
+<script is:inline>
+  (() => {
+    const link = document.getElementById('reading-back')
+    if (!(link instanceof HTMLAnchorElement)) return
+    const label = link.querySelector('span:not([aria-hidden])')
+    if (!label || !link.dataset.backLabel) return
+    const helpLabel = label.textContent
+
+    // The Navigation API only exposes entries from this origin. history.length
+    // also counts forward entries, so it cannot prove there is a page to go back to.
+    const navigation = Reflect.get(window, 'navigation')
+    if (typeof navigation?.canGoBack !== 'boolean' ||
+        typeof navigation.addEventListener !== 'function') return
+    const syncLabel = () => {
+      label.textContent = navigation.canGoBack ? link.dataset.backLabel : helpLabel
+    }
+    syncLabel()
+    navigation.addEventListener('currententrychange', syncLabel)
+    window.addEventListener('pageshow', syncLabel)
+
+    link.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 ||
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+          !navigation.canGoBack) return
+      event.preventDefault()
+      history.back()
+    })
+  })()
+</script>
 
 <style>
   .reading { max-width:65ch; margin-inline:auto; }
@@ -65,4 +101,14 @@ const sections = [
   .reading p:is(:focus,[data-reading-current])::before,
   .reading:not(:has([data-reading-current])) p:target::before,
   :global(main:focus-visible) .reading .label::before { transform:scaleY(1); }
+  .reading-back {
+    justify-content:flex-start;
+    gap:var(--space-2);
+    margin-top:var(--space-5);
+  }
+  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+    :global(:root:not([data-motion=reduce])) .reading-back:hover :global(.glyph) {
+      transform:translateX(-2px);
+    }
+  }
 </style>

@@ -6,17 +6,17 @@
 :is(#companion_response, #device_comparison) :is(h2, h3, p)::after {
   content:"";
   position:absolute;
-  inset:auto auto calc(-1 * var(--space-1)) 0;
-  width:var(--space-6);
-  height:1px;
+  inset-block-start:.22em;
+  inset-inline-start:calc(-1 * var(--space-2));
+  inline-size:1px;
+  block-size:.65em;
   background:transparent;
-  transform-origin:left;
+  transform-origin:top;
   pointer-events:none;
   transition:background-color var(--dur-hover) var(--ease);
 }
 :is(#companion_response, #device_comparison) h2::after {
-  bottom:calc(-1 * var(--space-2));
-  width:var(--space-8);
+  block-size:.48em;
   background:var(--color-text);
 }
 :is(#companion_response, #device_comparison):has(.scene[data-picture=windows]) h2::after {
@@ -41,7 +41,10 @@
     max-width:none;
     text-align:end;
   }
-  #companion_response > h2::after { left:auto;right:0; }
+  #companion_response > h2::after {
+    inset-inline-start:auto;
+    inset-inline-end:calc(-1 * var(--space-2));
+  }
 }
 #companion_response .moments {
   grid-template-columns:repeat(2,minmax(0,1fr));

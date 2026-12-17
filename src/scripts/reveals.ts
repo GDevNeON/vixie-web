@@ -157,7 +157,7 @@ export function installReferenceReveals(resuming = false, root = document) {
     if (!restore && !scrollY && !still() && (!root.activeElement || root.activeElement === root.body)) {
       const title = hero.querySelector<HTMLElement>('h1')
       const art = hero.querySelector<HTMLElement>('.opening .art:not(.failed)')
-      if (title) play(title, 'baseline', 'scaleX(0)', 0, 180, '::after')
+      if (title) play(title, 'baseline', 'scaleY(0)', 0, 180, '::after')
       if (art) {
         play(art, 'corner-top', 'translateX(-8px)', 80, 300, '::before')
         play(art, 'corner-bottom', 'translateX(8px)', 200, 300, '::after')
@@ -221,7 +221,7 @@ export function installReferenceReveals(resuming = false, root = document) {
           }
           if (section.id === 'companion_response' || section.id === 'device_comparison') {
             const title = section.querySelector<HTMLElement>(':scope > h2')
-            if (title) play(title, 'title-' + section.id, 'scaleX(0)', 0, 180, '::after')
+            if (title) play(title, 'title-' + section.id, 'scaleY(0)', 0, 180, '::after')
           }
           if (section.id === 'companion_response') {
             // Register the two matched frames on one line, then the quieter

@@ -67,22 +67,41 @@ async function selected(page: Page, lang: Locale, os: OS, availability = pending
   await expect(cta).toHaveAttribute('aria-describedby', 'availability');
   await expect(cta).toHaveAccessibleDescription(availability);
   await expect(hero.locator('#availability')).toHaveText(availability, { useInnerText: true });
-  const scene = hero.locator('.opening');
+  const scene = hero.locator('.opening[data-home-opening]');
   await expect(scene).toHaveAttribute('data-picture', os);
   await expect(scene).not.toHaveAttribute('data-pending');
-  await expect(scene.locator('figcaption')).toHaveText(t['phase.simulation'].replace('{os}', devices[os]), { useInnerText: true });
+  await expect(hero.locator('.hero-copy > p.opening-context')).toHaveText(
+    t[eligible.has(os) ? 'phase.openingGesture' : 'phase.openingGestureWithheld'], { useInnerText: true },
+  );
   if (eligible.has(os)) {
     await expect(scene).toHaveAttribute('data-ready', os);
+    await expect(scene.locator('figcaption')).toBeVisible();
+    await expect(scene.locator('figcaption')).toHaveText(t['phase.openingCaption'].replace('{os}', devices[os]), { useInnerText: true });
     await expect(scene.locator('img.wallpaper')).toBeVisible();
     await expect(scene.locator('img.wallpaper')).toHaveAttribute('alt', t['phase.dozing']);
     await expect(scene.locator('.image-fallback')).toBeHidden();
   } else {
     await expect(scene.locator('img.wallpaper')).not.toHaveAttribute('src');
-    await expect(scene.locator('.image-fallback')).toBeVisible();
-    await expect(scene.locator('[data-description]')).toHaveText(t['phase.dozing']);
-    await expect(scene.locator('a[href*="#wallpaper_setup"]')).toBeVisible();
-    await expect(scene.locator('a[href*="#guides"]')).toBeVisible();
+    await expect(scene.locator('figcaption')).toBeVisible();
+    await expect(scene.locator('figcaption')).toHaveText(t['phase.openingCaption'].replace('{os}', devices[os]), { useInnerText: true });
+    await openingRecovery(page, lang, os, 'phase.openingWithheld');
   }
+}
+
+async function openingRecovery(page: Page, lang: Locale, os: OS, reason: 'phase.openingWithheld' | 'phase.imageError' | 'phase.imageLoading') {
+  const t = dictionary[lang];
+  const fallback = page.locator(home + ' [data-home-opening] .image-fallback');
+  await expect(fallback).toBeVisible();
+  await expect(fallback.locator('[data-description]')).toHaveText(t['phase.dozing']);
+  const loading = reason === 'phase.imageLoading';
+  const message = fallback.locator('[data-image-status="' + (loading ? 'loading' : 'unavailable') + '"]');
+  await expect(message).toBeVisible();
+  await expect(message).toHaveText(t[reason], { useInnerText: true });
+  await expect(fallback.locator('[data-image-status="' + (loading ? 'unavailable' : 'loading') + '"]')).toBeHidden();
+  await expect(fallback.locator('a[href]')).toHaveCount(1);
+  await expect(fallback.getByRole('link', { name: t['phase.seeGuide'], exact: true }))
+    .toHaveAttribute('href', '/' + lang + '/docs/?platform=' + os + '#guides');
+  return fallback;
 }
 
 async function open(page: Page, lang: Locale, os: OS) {
@@ -124,10 +143,11 @@ async function inspect(page: Page, os: OS, fit = true) {
     const inside = (a: DOMRect, box: DOMRect) => a.left >= box.left - 1 && a.right <= box.right + 1 &&
       a.top >= box.top - 1 && a.bottom <= box.bottom + 1 && a.width > 0 && a.height > 0;
     const width = document.documentElement.clientWidth;
-    const screen = new DOMRect(0, 0, width, fit ? innerHeight : document.documentElement.scrollHeight);
-    const box = (el: Element, name: string) => {
+    const documentBounds = new DOMRect(0, 0, width, document.documentElement.scrollHeight);
+    const screen = fit ? new DOMRect(0, 0, width, innerHeight) : documentBounds;
+    const box = (el: Element, name: string, bounds = screen) => {
       const r = rect(el);
-      check(visible(el) && inside(r, screen), name + ' hidden/outside ' + [r.x, r.y, r.width, r.height]);
+      check(visible(el) && inside(r, bounds), name + ' hidden/outside ' + [r.x, r.y, r.width, r.height]);
       return r;
     };
 
@@ -139,7 +159,10 @@ async function inspect(page: Page, os: OS, fit = true) {
     const labels = Array.from(hero.querySelectorAll<HTMLElement>('.intro label'));
     const cta = box(one('[data-download]'), 'Download');
     const status = box(one('#availability'), 'status');
-    const cap = box(one('figcaption'), 'simulation notice');
+    const context = box(one('.hero-copy > p.opening-context'), 'opening context');
+    const cap = box(one('figcaption'), 'wallpaper preview notice');
+    const recovery = populated ? null : box(one('.image-fallback'), 'opening recovery', documentBounds);
+    check(context.bottom <= title.top + 1, 'opening context must precede h1');
     check(labels.length === 2, 'missing platforms');
     const choices = rect(one('.intro'));
     check(title.bottom <= lead.top + 1 && lead.bottom <= Math.min(choices.top, cta.top) + 1, 'copy order');
@@ -147,7 +170,7 @@ async function inspect(page: Page, os: OS, fit = true) {
     check(choices.bottom <= cta.top + 1 || beside, 'platforms must precede Download');
     const gap = status.top - cta.bottom;
     check(Math.abs(gap - 8) <= 1, 'Download to status gap: ' + gap);
-    if (width <= 1023 && innerHeight >= width) check(status.bottom <= cap.top + 1, 'art before status');
+    if (width <= 1023 && innerHeight >= width) check(status.bottom <= (recovery ?? cap).top + 1, 'art before status');
     const controls = [...labels, ...Array.from(hero.querySelectorAll<HTMLElement>('.action-bar a,.action-bar button')).filter(visible)];
     for (const [i, element] of controls.entries()) {
       const r = box(element, element.innerText);
@@ -169,9 +192,10 @@ async function inspect(page: Page, os: OS, fit = true) {
 
     // Check real text fragments, including a hidden-overflow ancestor. A line
     // box can exceed the em box in Plex; do not reject natural leading.
-    const text = ['h1', '.lead', '.choice-name', '[data-download]', '#availability', 'figcaption'];
+    const text = ['h1', '.hero-copy > p.opening-context', '.lead', '.choice-name', '[data-download]', '#availability', 'figcaption', '.opening .image-fallback :is(p,a)'];
     for (const el of hero.querySelectorAll<HTMLElement>(text.join(','))) {
       if (!visible(el)) continue;
+      const textBounds = recovery && el.closest('.opening .image-fallback') ? documentBounds : screen;
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       let lines = 0;
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -181,7 +205,7 @@ async function inspect(page: Page, os: OS, fit = true) {
         for (const line of range.getClientRects()) {
           if (!line.width) continue;
           lines++;
-          check(inside(line, screen), 'clipped text: ' + node.textContent);
+          check(inside(line, textBounds), 'clipped text: ' + node.textContent);
           for (let ancestor = node.parentElement; ancestor && ancestor !== hero; ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor);
             const r = rect(ancestor);
@@ -195,10 +219,85 @@ async function inspect(page: Page, os: OS, fit = true) {
     if (!populated) return warnings;
 
     const art = one('.opening .art');
-    const image = one('img.wallpaper') as HTMLImageElement;
+    const image = one('img.wallpaper:not(.outgoing)') as HTMLImageElement;
     const cut = rect(art);
     check(cut.width >= 120 && cut.height > 0 && visible(image), 'collapsed or invisible scene ' + [cut.width, cut.height]);
-    check(!overlaps(cut, rect(one('.hero-copy'))), 'art overlaps protected copy');
+    // The approved opening is a wallpaper plane behind live controls, not
+    // a side poster. Keep the original G02 crop checks below unchanged.
+    const stage = rect(hero);
+    const artCSS = getComputedStyle(art);
+    const scrim = getComputedStyle(hero, '::after');
+    const artLevel = Number(artCSS.zIndex), scrimLevel = Number(scrim.zIndex);
+    const placed = (node: Element) => {
+      for (let item: Element | null = node; item && item !== hero; item = item.parentElement) {
+        const css = getComputedStyle(item);
+        if (css.position !== 'static' && css.zIndex !== 'auto') return Number(css.zIndex);
+      }
+      return 0;
+    };
+    check(hero.classList.contains('hero-wallpaper') && artCSS.position === 'absolute' &&
+      art.offsetParent === hero && inside(cut, stage), 'wallpaper is not the opening background plane');
+    check(Math.abs(cut.left + cut.right - stage.left - stage.right) <= 2 &&
+      Math.abs(cut.top + cut.bottom - stage.top - stage.bottom) <= 2, 'wallpaper plane is not centered in the stage');
+    if (fit) check(overlaps(cut, title) || overlaps(cut, lead), 'wallpaper lies outside the opening copy');
+    const expected = image.dataset[os];
+    check(art.querySelectorAll('img.wallpaper:not(.outgoing)').length === 1 && !!expected &&
+      image.currentSrc === new URL(expected, document.baseURI).href, 'expected one selected wallpaper derivative');
+    check(['left', 'right', 'top', 'bottom'].every(edge =>
+      Math.abs(parseFloat(scrim.getPropertyValue(edge))) <= 1) &&
+      scrim.content !== 'none' && scrim.position === 'absolute' && scrim.backgroundImage === 'none' &&
+      artCSS.pointerEvents === 'none' && scrim.pointerEvents === 'none' &&
+      Number.isFinite(artLevel) && scrimLevel > artLevel, 'missing noninteractive stage scrim above the wallpaper');
+    for (const node of [one('h1'), one('.hero-copy > p.opening-context'), one('.lead'), one('#availability'), one('figcaption'), ...controls]) {
+      check(placed(node) > scrimLevel, 'foreground not above the wallpaper scrim: ' + node.className);
+    }
+    for (const control of controls) {
+      const r = rect(control);
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (x < 0 || x >= width || y < 0 || y >= innerHeight) continue; // 200% may need native scrolling.
+      const hit = document.elementFromPoint(x, y);
+      check(hit !== null && control.contains(hit), 'wallpaper intercepts control center: ' + control.innerText);
+    }
+
+    // Conservative contrast proof for arbitrary artwork pixels. Composite
+    // the real painted scrim over black/white endpoints, then each solid
+    // foreground backing. If ink luminance falls between those endpoints,
+    // some image pixel can match it exactly (1:1), even if the ends pass.
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    function channels(color: string) {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data, value => value / 255);
+    }
+    const overlay = (fg: number[], bg: number[]) => bg.map((value, i) => i < 3 ? fg[i] * fg[3] + value * (1 - fg[3]) : 1);
+    const luminance = (rgb: number[]) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+      const value = rgb[i];
+      return sum + weight * (value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+    }, 0);
+    const tint = channels(scrim.backgroundColor);
+    tint[3] *= Number(scrim.opacity);
+    const backdrop = [overlay(tint, [0, 0, 0, 1]), overlay(tint, [1, 1, 1, 1])];
+    const overlayText = '.hero-copy h1 > [data-for], .hero-copy [data-opening-context], .lead, .intro .choice-name, .action-bar a, #availability, figcaption';
+    for (const item of hero.querySelectorAll<HTMLElement>(overlayText)) {
+      if (!visible(item)) continue;
+      const layers: number[][] = [];
+      for (let node: HTMLElement | null = item; node && node !== hero; node = node.parentElement) {
+        const css = getComputedStyle(node);
+        check(css.backgroundImage === 'none' && Number(css.opacity) === 1, 'unmeasured text backing: ' + item.className);
+        const paint = channels(css.backgroundColor);
+        layers.unshift(paint);
+        if (paint[3] === 1) break;
+      }
+      const [dark, light] = backdrop.map(pixel => layers.reduce((bg, fg) => overlay(fg, bg), pixel));
+      const ink = channels(getComputedStyle(item).color);
+      const inkL = luminance(ink), darkL = luminance(dark), lightL = luminance(light);
+      const contrast = inkL >= darkL && inkL <= lightL ? 1 : Math.min(...[dark, light].map(paper => {
+        const a = luminance(overlay(ink, paper)), b = luminance(paper);
+        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      }));
+      check(contrast >= 4.5, 'wallpaper copy contrast below 4.5:1: ' + item.innerText.trim() + ' ' + contrast.toFixed(2));
+    }
     const style = getComputedStyle(image);
     const pos = style.objectPosition.split(' ');
     check(style.objectFit === 'cover' && pos.length === 2 && pos.every(n => n.endsWith('%')), 'expected percentage cover crop');
@@ -310,7 +409,59 @@ test('H.overflow', async ({ page }, info) => {
     await open(page, lang, os);
     for (const size of range) {
       await measure(page, size, os, size[0] !== 667);
+      if (size[0] === 844 && size[1] === 390) for (const choice of platforms) {
+        const word = devices[choice];
+        const fragments = await page.locator(intro + ' #intro-' + choice + '-name').evaluate((name, word) => {
+          const text = Array.from(name.childNodes).find((node): node is Text => node instanceof Text && node.data.trim() === word);
+          if (!text) return 0;
+          const start = text.data.indexOf(word);
+          const range = document.createRange();
+          range.setStart(text, start);
+          range.setEnd(text, start + word.length);
+          return Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0).length;
+        }, word);
+        expect(fragments, `${lang} / ${os}: ${word} stays whole at 844×390 / 100%`).toBe(1);
+      }
       await zoom(page, 200);
+      if (lang === 'en' && size[0] === 320 && size[1] === 568) await test.step(`H.text-stress: ${os} / 320px / 32px root`, async () => {
+        const heading = page.getByRole('heading', { level: 1 });
+        const expected = dictionary.en[os === 'android' ? 'phase.androidTitle' : 'phase.windowsTitle'];
+        await expect(heading).toHaveCount(1);
+        await expect(heading).toHaveAccessibleName(expected);
+        await expect(heading).toHaveCSS('font-size', '72px');
+        const title = heading.locator(`[data-for="${os}"]`);
+        await expect(title).toHaveCSS('font-size', '72px');
+        const { before, after, splitOther, overflow } = await title.evaluate((node, expected) => {
+          const text = node.firstChild;
+          const word = 'com\u00adpanion’s';
+          const start = text instanceof Text ? text.data.indexOf(word) : -1;
+          if (!(text instanceof Text) || start < 0 || text.data.replace('\u00ad', '') !== expected) {
+            throw new Error('Expected original headline with its one discretionary lexical break');
+          }
+          const tops = (start: number, end: number) => {
+            const range = document.createRange();
+            const lines = new Set<number>();
+            for (let i = start; i < end; i++) {
+              range.setStart(text, i);
+              range.setEnd(text, i + 1);
+              // Chromium can include the preceding line's soft hyphen.
+              const glyph = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0).at(-1);
+              if (!glyph) return [];
+              lines.add(glyph.top);
+            }
+            return Array.from(lines);
+          };
+          const splitOther = Array.from(text.data.matchAll(/\S+/gu)).filter(m => m[0] !== word)
+            .filter(m => tops(m.index, m.index + m[0].length).length !== 1).map(m => m[0]);
+          const { scrollWidth, clientWidth } = document.documentElement;
+          return { before: tops(start, start + 3), after: tops(start + 4, start + word.length), splitOther, overflow: scrollWidth - clientWidth };
+        }, expected);
+        expect(before, 'com on one painted line').toHaveLength(1);
+        expect(after, 'panion’s on one painted line').toHaveLength(1);
+        expect(after[0], 'real break at the discretionary hyphen').toBeGreaterThan(before[0] + 1);
+        expect(splitOther, 'all other words remain whole').toEqual([]);
+        expect(overflow, 'no document horizontal overflow').toBe(0);
+      });
       await inspect(page, os, false);
       await zoom(page, 100);
     }
@@ -689,7 +840,9 @@ test.describe('native touch and keyboard while replacing the wallpaper', () => {
       await expect(scene).toHaveAttribute('data-pending', next);
       await expect(scene).toHaveAttribute('aria-busy', 'true');
       await expect(scene).toHaveAttribute('data-picture', original);
-      await expect(scene.locator('figcaption')).toHaveText(dictionary[lang]['phase.simulation'].replace('{os}', devices[original]), { useInnerText: true });
+        await expect(scene.locator('figcaption')).toHaveText(dictionary[lang]['phase.openingCaption'].replace('{os}', devices[original]), { useInnerText: true });
+      await expect(page.locator(home + ' .opening-context'))
+        .toHaveText(dictionary[lang]['phase.openingGestureNoArt'], { useInnerText: true });
       await expect(image).toHaveAttribute('src', oldSrc!);
       await expect(image).toHaveAttribute('alt', dictionary[lang]['phase.dozing']);
       await expect(scene.locator('.launcher > span')).toHaveCount(5);
@@ -723,8 +876,10 @@ test.describe('native touch and keyboard while replacing the wallpaper', () => {
       await rejectHeld(page);
       await expect(scene).not.toHaveAttribute('data-pending');
       await expect(scene).toHaveAttribute('data-picture', next);
-      await expect(scene.locator('.image-fallback')).toBeVisible();
-      await expect(scene.locator('[data-description]')).toHaveText(dictionary[lang]['phase.dozing']);
+      await expect(scene.locator('img.wallpaper')).not.toHaveAttribute('src');
+      await expect(scene.locator('figcaption')).toBeVisible();
+      await expect(scene.locator('figcaption')).toHaveText(dictionary[lang]['phase.openingCaption'].replace('{os}', devices[next]), { useInnerText: true });
+      await openingRecovery(page, lang, next, 'phase.imageError');
       await requireChoice(page, lang, next);
     }
     await at(page, original).tap();
@@ -901,10 +1056,25 @@ test('A01: stricter saved motion preference prevents opening replay', async ({ p
 });
 
 
+async function openingAsset(page: Page, os: OS) {
+  const value = await page.locator(home + ' [data-home-opening] img.wallpaper').getAttribute('data-' + os);
+  if (!eligible.has(os)) {
+    expect(value ?? '', 'withheld opening has no published derivative').toBe('');
+    return null;
+  }
+  expect(value, 'ready review must retain the approved derivative').toBeTruthy();
+  const target = new URL(value!, page.url());
+  expect(target.origin).toBe(new URL(page.url()).origin);
+  expect(target.pathname).toMatch(/\.webp$/);
+  return target.href;
+}
+
 test('C.loading: native choice and named Download work before the module loads', async ({ page }, info) => {
   await page.setViewportSize(viewport(views(info)[0]));
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
+  let releaseAsset!: () => void;
+  const assetGate = new Promise<void>(resolve => { releaseAsset = resolve; });
   const held = new Set<string>();
   await page.route('**/_astro/*.js', async route => {
     if (route.request().resourceType() !== 'script') return route.continue();
@@ -926,17 +1096,88 @@ test('C.loading: native choice and named Download work before the module loads',
     await expect(at(page, 'android')).not.toBeChecked();
     await expect(page.locator('html')).toHaveAttribute('data-os', 'windows');
     await expect(page.locator(download)).toBeInViewport();
-    await at(page, 'android').check();
+    await selected(page, 'vi', 'windows');
+    const target = await openingAsset(page, 'android');
+    let assetRequested = false;
+    if (target) await page.route(target, async route => {
+      expect(route.request().resourceType()).toBe('image');
+      assetRequested = true;
+      await assetGate;
+      await route.continue();
+    });
+    await at(page, 'windows').press('ArrowLeft');
     await requireChoice(page, 'vi', 'android');
+    await expect(at(page, 'android')).toBeFocused();
     await expect(at(page, 'windows')).not.toBeChecked();
     expect(await page.evaluate(() => localStorage.getItem('vixie.platform'))).toBe('android');
+    const scene = page.locator(home + ' [data-home-opening]');
+    if (target) {
+      await expect.poll(() => assetRequested).toBe(true);
+      await expect(scene).toHaveAttribute('data-pending', 'android');
+      await expect(scene).toHaveAttribute('aria-busy', 'true');
+      await expect(page.locator(home + ' .opening-context'))
+        .toHaveText(dictionary.vi['phase.openingGestureNoArt'], { useInnerText: true });
+      await expect(scene).toHaveAttribute('data-picture', 'android');
+      await expect(scene).not.toHaveAttribute('data-ready');
+      await expect(scene.locator('img.wallpaper')).toBeHidden();
+      await expect(scene.locator('figcaption')).toBeVisible();
+      await expect(scene.locator('figcaption')).toHaveText(
+        dictionary.vi['phase.openingCaption'].replace('{os}', devices.android), { useInnerText: true },
+      );
+      await openingRecovery(page, 'vi', 'android', 'phase.imageLoading');
+      releaseAsset();
+      await selected(page, 'vi', 'android');
+      await expect.poll(() => scene.locator('img.wallpaper').evaluate(img => (img as HTMLImageElement).currentSrc)).toBe(target);
+    } else {
+      await selected(page, 'vi', 'android');
+    }
+    expect(await page.evaluate(() => document.readyState), 'phase module still held during the real choice').toBe('interactive');
   } finally {
+    releaseAsset();
     release();
   }
   await page.waitForLoadState('domcontentloaded');
   await selected(page, 'vi', 'android');
   await requireChoice(page, 'vi', 'android');
   expect(await page.evaluate(() => localStorage.getItem('vixie.platform'))).toBe('android');
+});
+
+
+test('C.error: a real corrupt opening decode differs from an intentionally withheld illustration', async ({ page }, info) => {
+  const [width, height] = views(info)[0];
+  const lang = width <= 1023 ? 'vi' : 'en';
+  await page.setViewportSize({ width, height });
+  await open(page, lang, 'android');
+  const target = await openingAsset(page, 'windows');
+  let served = 0;
+  if (target) await page.route(target, async route => {
+    expect(route.request().resourceType()).toBe('image');
+    served++;
+    await route.fulfill({ status: 200, contentType: 'image/webp', body: 'deliberately not a WebP image' });
+  });
+  await at(page, 'android').press('ArrowRight');
+  await requireChoice(page, lang, 'windows');
+  await expect(at(page, 'windows')).toBeFocused();
+  const scene = page.locator(home + ' [data-home-opening]');
+  await expect(scene).toHaveAttribute('data-picture', 'windows');
+  await expect(scene).not.toHaveAttribute('data-ready');
+  await expect(scene).not.toHaveAttribute('data-pending');
+  await expect(scene.locator('figcaption')).toBeVisible();
+  await expect(scene.locator('figcaption')).toHaveText(dictionary[lang]['phase.openingCaption'].replace('{os}', devices.windows), { useInnerText: true });
+  await expect(page.locator(home + ' .opening-context'))
+    .toHaveText(dictionary[lang][target ? 'phase.openingGestureNoArt' : 'phase.openingGestureWithheld'], { useInnerText: true });
+  if (target) {
+    expect(served, 'the browser received corrupt bytes with HTTP 200').toBeGreaterThan(0);
+    await expect.poll(() => scene.locator('img.wallpaper').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(0);
+  } else {
+    expect(served).toBe(0);
+    await expect(scene.locator('img.wallpaper')).not.toHaveAttribute('src');
+  }
+  const fallback = await openingRecovery(page, lang, 'windows', target ? 'phase.imageError' : 'phase.openingWithheld');
+  await fallback.getByRole('link', { name: dictionary[lang]['phase.seeGuide'], exact: true }).press('Enter');
+  await page.waitForURL(url => url.pathname === '/' + lang + '/docs/' &&
+    url.searchParams.get('platform') === 'windows' && url.hash === '#guides');
+  await expect(page.locator('main #guides')).toHaveCount(1);
 });
 
 
