@@ -1,0 +1,39 @@
+/* One geometric opening field. Any picture, launcher and scrim keep their
+   own planes. The finished field is an empty clip even when script fails. */
+@supports (clip-path:polygon(0 0,100% 0,100% 100%,0 100%)) {
+  #wallpaper_intro.hero-wallpaper::before {
+    content:"";
+    position:absolute;
+    z-index:1;
+    inset:0;
+    pointer-events:none;
+    background:rgb(247 247 245 / .48);
+    clip-path:polygon(100% 0,100% 0,100% 100%,100% 100%);
+  }
+}
+#wallpaper_intro.hero-wallpaper > .hero-copy > h1[data-entrance="title"] {
+  transform-origin:center center;
+}
+:is(
+  #companion_response > h2,
+  #device_comparison > h2,
+  #wallpaper_setup #setup-heading,
+  #cost_and_download > #cost-heading,
+  main#main > .utility > h1,
+  main#main > .utility.downloads > div > h1,
+  #guides > h2,
+  #troubleshooting > h2,
+  #explore-release-title,
+  body[data-page="explore"] main#main > .utility.help > section:last-of-type > h2,
+  .utility.downloads #releases,
+  main#main > .reading > section[id] > h2[id]
+) {
+  transform-origin:left center;
+}
+
+:root[data-motion=reduce] #wallpaper_intro.hero-wallpaper::before {
+  content:none;
+}
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  #wallpaper_intro.hero-wallpaper::before { content:none; }
+}

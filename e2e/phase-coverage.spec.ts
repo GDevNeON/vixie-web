@@ -39,7 +39,7 @@ async function dock(page: Page) {
   await ready(page, '/en/?platform=windows');
   const y = await page.locator('#device_comparison').evaluate(el => el.getBoundingClientRect().top);
   expect(y).toBeGreaterThan(0);
-  await page.mouse.wheel(0, Math.ceil(y) + 6);
+  await wheelBy(page, Math.ceil(y) + 6);
   await expect(page.locator('.hero .action-bar')).toHaveCSS('position', 'fixed');
   await expect(page.locator('#device_comparison > h2')).toBeInViewport();
   return page.locator(dockLanguage);
@@ -668,18 +668,18 @@ test.describe('opening context before enhancement', () => {
   });
 });
 
-const responseRegister = 'vixie:owner-response-register';
-const moments = '#companion_response > .moments';
-const nearEdge = moments + ' > .moment[data-order="0"]';
+const responseTitle = '#companion_response > h2';
+const responseMotion = 'vixie:bold-title-response';
+const firstCard = '#companion_response > .moments > .moment[data-order="0"]';
 
 async function installResponseProbe(page: Page) {
   await page.addInitScript(id => {
     const animate = Element.prototype.animate;
     const effects: Animation[] = [];
-    Reflect.set(window, 'responseRegisterEffects', effects);
+    Reflect.set(window, 'responseTitleEffects', effects);
     Element.prototype.animate = function (frames, options) {
       const effect = animate.call(this, frames, options);
-      // The production helper can assign an id immediately after animate().
+      // Capture the actual assigned WAAPI id, not an imitation of its effect.
       queueMicrotask(() => {
         if (effect.id !== id || effect.playState === 'idle') return;
         effect.pause();
@@ -688,133 +688,168 @@ async function installResponseProbe(page: Page) {
       });
       return effect;
     };
-  }, responseRegister);
+  }, responseMotion);
 }
 
 const responseStarts = (page: Page) =>
-  page.evaluate(() => (Reflect.get(window, 'responseRegisterEffects') as Animation[]).length);
+  page.evaluate(() => (Reflect.get(window, 'responseTitleEffects') as Animation[]).length);
 
-async function wheelBy(page: Page, distance: number) {
-  if (!distance) return;
-  const y = await page.evaluate(() => scrollY);
-  await page.mouse.wheel(0, distance);
-  await expect.poll(() => page.evaluate(() => scrollY), { message: 'Native wheel must move the document' })
-    .toBeCloseTo(Math.max(0, y + distance), 0);
-}
-
-async function enterResponseSlowly(page: Page) {
-  const box = page.viewportSize()!;
-  await page.mouse.move(box.width / 2, box.height / 2);
-  const edge = page.locator(nearEdge);
-  for (let n = 0; n < 36; n++) {
-    const y = await edge.evaluate(el => Math.ceil(el.getBoundingClientRect().top));
-    if (y <= box.height - 80) return;
-    await wheelBy(page, Math.max(1, Math.min(48, y - box.height + 84)));
-  }
-  throw new Error('Native wheel never reached the first response card');
-}
-
-async function registerPaint(page: Page) {
-  return page.locator(moments).evaluate(el => {
-    const style = getComputedStyle(el, '::after');
-    const transform = style.transform === 'none' ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(style.transform);
-    return {
-      height: parseFloat(style.height) * Math.hypot(transform.m21, transform.m22), width: parseFloat(style.width),
-      background: style.backgroundImage, content: style.content, opacity: Number(style.opacity),
-    };
-  });
-}
-
-test('A13: a real response threshold owns one bounded rule, cancelled without moving the pair', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await installResponseProbe(page);
+function previewTransfers(page: Page) {
   const full = new Set<string>();
   page.on('request', request => {
     const url = new URL(request.url());
+    // Initial and lazy still image requests are allowed; an authored preview
+    // fetch must never be started by a heading, viewport, or navigation cue.
     if (request.resourceType() === 'fetch' && url.pathname.startsWith('/_astro/')) full.add(url.pathname);
   });
+  return () => expect([...full], 'No speculative preview transfer from scrolling').toEqual([]);
+}
+
+async function twoFrames(page: Page) {
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
+async function wheelBy(page: Page, distance: number) {
+  if (!distance) return;
+  const target = await page.evaluate(delta => {
+    const root = document.scrollingElement!;
+    return Math.max(0, Math.min(root.scrollHeight - root.clientHeight, root.scrollTop + delta));
+  }, distance);
+  await page.mouse.wheel(0, distance);
+  // Eligible wheels interpolate; reduced mode uses the same real input
+  // natively. Do not start the next physical step until the previous settles.
+  await expect.poll(() => page.evaluate(async intended => {
+    let error = 0;
+    for (let frame = 0; frame < 3; frame++) {
+      if (frame) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      if (document.documentElement.dataset.phaseWheel === 'active') return Infinity;
+      const root = document.scrollingElement!;
+      error = Math.max(error, Math.abs(root.scrollTop - intended));
+    }
+    return error;
+  }, target), { message: 'Trusted wheel reaches its measured document offset and settles' }).toBeLessThanOrEqual(1);
+}
+
+async function approachResponse(page: Page, inset: number) {
+  const box = page.viewportSize()!;
+  await page.mouse.move(box.width / 2, box.height / 2);
+  const heading = page.locator(responseTitle);
+  for (let n = 0; n < 36; n++) {
+    const y = await heading.evaluate(el => Math.ceil(el.getBoundingClientRect().top));
+    if (y <= box.height + inset) return;
+    await wheelBy(page, Math.max(1, Math.min(48, y - box.height - inset + 4)));
+  }
+  throw new Error('Trusted wheel never reached the measured response heading');
+}
+
+async function assertResponseRest(page: Page) {
+  const title = page.locator(responseTitle);
+  await expect(title).toHaveCSS('transform', 'none');
+  await expect(title).toHaveCSS('opacity', '1');
+  expect(await title.evaluate(el => ['::before', '::after'].map(pseudo => getComputedStyle(el, pseudo).content)))
+    .toEqual(['none', 'none']);
+}
+
+test('A13: the real response heading registers once at its crossing without moving the pair', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await installResponseProbe(page);
+  const noMedia = previewTransfers(page);
   await ready(page, '/en/?platform=android');
-  expect(await responseStarts(page), 'No response entrance before its real threshold').toBe(0);
-  const resting = await registerPaint(page);
-  expect(resting.height).toBeGreaterThanOrEqual(1);
-  expect(resting.height).toBeLessThanOrEqual(2.1);
-  expect(resting.opacity).toBeGreaterThan(0);
-  await enterResponseSlowly(page);
-  if (!review) await expect(page.locator(nearEdge + ' .image-fallback')).toBeVisible();
+  const title = page.locator(responseTitle);
+  await expect(title).toHaveAccessibleName(en['phase.response']);
+  await assertResponseRest(page);
+  await approachResponse(page, -20);
+  expect(await responseStarts(page), 'No response title entrance above the crossing margin').toBe(0);
+  await approachResponse(page, -80);
+  if (!review) await expect(page.locator(firstCard + ' .image-fallback')).toBeVisible();
 
   await expect.poll(() => responseStarts(page)).toBe(1);
-  const frames = await page.locator(moments).evaluate((el, name) => {
-    const effects = Reflect.get(window, 'responseRegisterEffects') as Animation[];
-    const animation = effects.find(a => a.id === name)!;
+  const frames = await title.evaluate((el, id) => {
+    const effects = Reflect.get(window, 'responseTitleEffects') as Animation[];
+    const animation = effects.find(a => a.id === id)!;
     const effect = animation.effect as KeyframeEffect;
     const time = effect.getTiming();
+    const section = el.parentElement!;
+    const cards = Array.from(section.querySelectorAll(':scope > .moments > .moment'));
+    const surfaces = [...cards, ...section.querySelectorAll(':scope > .moments > .moment > .scene, :scope > .moments .playback button')];
     const sample = (fraction: number) => {
       animation.currentTime = (time.delay ?? 0) + Number(time.duration) * fraction;
-      const style = getComputedStyle(el, '::after');
-      const transform = style.transform === 'none' ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(style.transform);
+      const style = getComputedStyle(el);
+      const matrix = style.transform === 'none' ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(style.transform);
+      const glyphs = document.createRange();
+      glyphs.selectNodeContents(el);
       return {
-        painted: parseFloat(style.height) * Math.hypot(transform.m21, transform.m22),
-        width: parseFloat(style.width), background: style.backgroundImage,
-        position: Array.from(el.querySelectorAll(':scope > .moment')).map(item => {
+        scale: matrix.m11, y: matrix.m42, opacity: Number(style.opacity), text: el.textContent!.trim(),
+        textWidth: glyphs.getBoundingClientRect().width,
+        position: surfaces.map(item => {
           const box = item.getBoundingClientRect();
           return [box.x, box.y, box.width, box.height];
         }),
       };
     };
-    const first = sample(.01), middle = sample(.5), last = sample(.99);
-    sample(.5);
-    return { first, middle, last, target: effect.target === el && effect.pseudoElement === '::after',
-      duration: Number(time.duration), delay: time.delay };
-  }, responseRegister);
+    const first = sample(0), middle = sample(.5), last = sample(1);
+    sample(.5); // Cancel a real in-flight frame, not an effect already at rest.
+    return { first, middle, last, target: effect.target === el && !effect.pseudoElement,
+      cards: cards.length, duration: Number(time.duration), delay: time.delay };
+  }, responseMotion);
   expect(frames.target).toBe(true);
-  expect(frames.duration).toBe(820);
+  expect(frames.duration).toBe(600);
   expect(frames.delay).toBe(0);
-  expect(frames.middle.width).toBeGreaterThan(0);
-  expect(frames.middle.background).not.toBe('none');
-  expect(frames.middle.painted).toBeLessThanOrEqual(16.1);
-  expect(frames.middle.painted - Math.max(frames.first.painted, frames.last.painted)).toBeGreaterThanOrEqual(4);
-  expect(frames.middle.position).toHaveLength(3);
-  for (const later of [frames.middle, frames.last]) {
-    later.position.forEach((rect, n) => rect.forEach((v, i) =>
+  expect(frames.first.scale).toBeCloseTo(.94, 3);
+  expect(frames.middle.scale).toBeGreaterThan(frames.first.scale);
+  expect(frames.middle.scale).toBeLessThan(frames.last.scale);
+  expect(frames.last.scale).toBeCloseTo(1, 3);
+  expect(frames.first.y).toBeGreaterThanOrEqual(0);
+  expect(frames.first.y).toBeLessThanOrEqual(16);
+  expect(frames.last.y).toBe(0);
+  expect(frames.first.textWidth).toBeGreaterThan(0);
+  expect(frames.last.textWidth).toBeGreaterThan(frames.first.textWidth);
+  expect(frames.cards).toBe(3);
+  for (const frame of [frames.first, frames.middle, frames.last]) {
+    expect(frame.opacity).toBe(1);
+    expect(frame.text).toBe(en['phase.response']);
+    frame.position.forEach((rect, n) => rect.forEach((v, i) =>
       expect(Math.abs(v - frames.first.position[n][i])).toBeLessThanOrEqual(1)));
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
   await expect.poll(() => page.evaluate(id => document.getAnimations().filter(a => a.id === id).length,
-    responseRegister)).toBe(0);
-  expect((await registerPaint(page)).height).toBeCloseTo(resting.height, 1);
+    responseMotion)).toBe(0);
+  await assertResponseRest(page);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'normal');
   await wheelBy(page, -128);
-  await enterResponseSlowly(page);
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  expect(await responseStarts(page), 'Native exit and return must not replay consumed entrance').toBe(1);
-  expect([...full], 'No speculative preview transfer from scrolling').toEqual([]);
+  await approachResponse(page, -80);
+  await twoFrames(page);
+  expect(await responseStarts(page), 'Exit and return must not replay the consumed heading').toBe(1);
+  noMedia();
 });
 
 test('A13: cold reduction consumes the entrance and never replays it after restoring motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await installResponseProbe(page);
+  const noMedia = previewTransfers(page);
   await ready(page, '/vi/?platform=windows');
-  await enterResponseSlowly(page);
+  await approachResponse(page, -80);
   expect(await responseStarts(page)).toBe(0);
-  const still = await registerPaint(page);
-  expect(still.height).toBeGreaterThanOrEqual(1);
-  expect(still.height).toBeLessThanOrEqual(2.1);
+  await assertResponseRest(page);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'normal');
   await wheelBy(page, -128);
-  await enterResponseSlowly(page);
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await approachResponse(page, -80);
+  await twoFrames(page);
   expect(await responseStarts(page)).toBe(0);
-  expect((await registerPaint(page)).height).toBeCloseTo(still.height, 1);
+  await assertResponseRest(page);
+  noMedia();
 });
 
 test('A13: direct anchor and fast native jump do not replay the response entrance', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await installResponseProbe(page);
+  const noMedia = previewTransfers(page);
   await ready(page, '/en/?platform=windows#companion_response');
-  await expect(page.locator('#companion_response > h2')).toBeInViewport();
+  await expect(page.locator(responseTitle)).toBeInViewport();
+  await assertResponseRest(page);
   expect(await responseStarts(page)).toBe(0);
   await ready(page, '/en/?platform=android');
   await page.keyboard.press('End');
@@ -835,7 +870,9 @@ test('A13: direct anchor and fast native jump do not replay the response entranc
   expect(await responseStarts(page), 'Fast native End must skip the response entrance').toBe(0);
   await page.keyboard.press('Home');
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
-  await enterResponseSlowly(page);
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await approachResponse(page, -80);
+  await twoFrames(page);
   expect(await responseStarts(page)).toBe(0);
+  await assertResponseRest(page);
+  noMedia();
 });

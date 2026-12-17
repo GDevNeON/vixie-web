@@ -252,15 +252,6 @@ footer {border-top:1px solid var(--color-divider);padding-block:var(--space-sect
 .help details[open] summary .glyph {transform:rotate(180deg);}
 .help summary { gap:var(--space-2); }
 .help summary:is(:active,:focus-visible) { text-decoration:underline 1px currentColor;text-underline-offset:var(--space-1); }
-.help section > h2 { position:relative; }
-.help section > h2::before {
-  content:"";position:absolute;pointer-events:none;
-  inset-block-start:.28em;inset-inline-start:calc(-1 * var(--space-2));
-  block-size:.55em;border-inline-start:1px solid currentColor;
-  transform:scaleY(0);transform-origin:top;
-  transition:transform var(--dur-hover) var(--ease);
-}
-.help section:is(:target,:focus-within) > h2::before { transform:scaleY(1); }
 .help details p { position:relative; }
 .help details p::before {
   content:"";
@@ -578,20 +569,8 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
   background:var(--color-text);
 }
 
-/* One resting composition; entry affects the registration marks only.
-   Local focus and selection remain visible even without motion. */
+/* Geometry and controls keep their full resting styles. */
 .hero h1 { position:relative; }
-.hero h1::after {
-  content:"";position:absolute;pointer-events:none;
-  inset-block-start:.24em;inset-inline-start:calc(-1 * var(--space-2));
-  inline-size:1px;block-size:.52em;
-  transform-origin:top;background:var(--color-text);
-  transition:background-color var(--dur-hover) var(--ease);
-}
-.hero:is(:target,:focus-within) h1::after { background:var(--color-focus-ring); }
-.hero:has(.intro input[value=windows]:checked):not(:target,:focus-within) h1::after {
-  background:var(--color-text-muted);
-}
 .opening .art::before,.opening .art::after { pointer-events:none; }
 .opening .cmyk { pointer-events:none;background:none;box-shadow:none; }
 .opening .cmyk i { position:absolute;top:0;left:0;width:100%;height:100%;background:var(--color-cyan); }
@@ -613,7 +592,6 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 .platforms label:has(:checked) .hint,
 .platforms label:focus-within .hint { text-decoration-color:var(--color-text-muted); }
 .scene .art { outline:1px solid transparent;outline-offset:-1px; }
-main.wrap:focus-visible .hero h1::after { background:var(--color-focus-ring); }
 .scene .art,.scene figcaption { transition:outline-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease); }
 .scene .launcher span,.scene .pointer,.scene .chat-shape {
   outline:1px solid transparent;outline-offset:1px;

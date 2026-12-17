@@ -1,57 +1,3 @@
-/* A11: two opposing press-sheet registration plates in the picture's
-   outer safe margins. Resting silhouettes are hairlines, not an added band
-   in the layout. The printed still never depends on the timeline. */
-#wallpaper_intro.hero-wallpaper figure.opening::before,
-#wallpaper_intro.hero-wallpaper figure.opening::after {
-  content:"";
-  position:absolute;
-  z-index:1;
-  block-size:clamp(10px,1.2vw,16px);
-  background-color:var(--wallpaper-small,#f7f7f5);
-  box-shadow:0 1px var(--wallpaper-field,#101010);
-  transform:scaleY(.125);
-  transition:background-color var(--dur-hover) var(--ease);
-  pointer-events:none;
-}
-#wallpaper_intro.hero-wallpaper figure.opening::before {
-  inset-inline:clamp(16px,4vw,48px);
-  inset-block-end:3px;
-  transform-origin:left bottom;
-}
-#wallpaper_intro.hero-wallpaper figure.opening::after {
-  inset-inline-end:clamp(16px,4vw,48px);
-  inset-block-start:3px;
-  inline-size:32%;
-  background-color:color-mix(in srgb,var(--wallpaper-small,#f7f7f5) 76%,var(--wallpaper-field,#101010));
-  transform-origin:right top;
-}
-#wallpaper_intro.hero-wallpaper:is(:target,:focus-within) figure.opening::before {
-  background-color:var(--wallpaper-key,var(--color-accent-text));
-}
-#wallpaper_intro.hero-wallpaper figure.opening[data-pending]::before {
-  background-color:color-mix(in srgb,var(--wallpaper-small,#f7f7f5) 76%,var(--wallpaper-field,#101010));
-}
-
-/* A08: contract the short leading margin tick, never the whole phrase. */
-#wallpaper_intro .hero-copy > .lead {
-  position:relative;
-}
-#wallpaper_intro .hero-copy > .lead::before {
-  content:"";
-  position:absolute;
-  inset-inline-start:-6px;
-  inset-block-start:.26em;
-  block-size:.84em;
-  inline-size:1px;
-  background-color:color-mix(in srgb,var(--wallpaper-small,#f7f7f5) 76%,var(--wallpaper-field,#101010));
-  transform-origin:top;
-  transition:background-color var(--dur-hover) var(--ease);
-  pointer-events:none;
-}
-#wallpaper_intro:is(:target,:focus-within) .hero-copy > .lead::before {
-  background-color:var(--wallpaper-key,var(--color-accent-text));
-}
-
 /* A04/A06: each shell link names and focuses itself. Icon movements never
    affect the name, target rectangle, dock inset, or native sheet trap. */
 :is(.mast .nav-links a,.sheet-task-list a,#footer-language) {
@@ -139,27 +85,6 @@
   color:var(--color-text);
 }
 
-/* A13: the two printed frames share one pair register. Its 12-16px
-   working silhouette lives inside the existing gap, outside both photos
-   and their text. The shared scroll observation never moves the stories. */
-#companion_response > .moments::after {
-  content:"";
-  position:absolute;
-  z-index:1;
-  inset-inline:0;
-  inset-block-end:calc(100% + 6px);
-  block-size:clamp(12px,1.3vw,16px);
-  background:linear-gradient(90deg,var(--color-text) 0 46%,transparent 46% 52%,var(--color-text-muted) 52%);
-  transform-origin:left bottom;
-  transform:scaleY(.125);
-  pointer-events:none;
-}
-@media (forced-colors:active) {
-  #companion_response > .moments::after {
-    background:CanvasText;
-  }
-}
-
 /* A13/A16/A17: different surfaces, not repeated section entrances.
    Feedback follows the displayed frame and an actual reading checkpoint. */
 #companion_response .caption {
@@ -202,9 +127,6 @@
 
 /* The shared reduced-motion rule stops these same transitions immediately.
    This additional local gate settles them when the document goes quiet. */
-html[data-owner-motion-quiet] .hero-wallpaper figure.opening::before,
-html[data-owner-motion-quiet] .hero-wallpaper figure.opening::after,
-html[data-owner-motion-quiet] .hero-copy > .lead::before,
 html[data-owner-motion-quiet] :is(
   #sheet-close .glyph,#sheet-language .glyph,#actions-language .glyph,
   #actions-menu .glyph,#mast-language .glyph,#mast-menu .glyph,#footer-language .glyph,
@@ -214,13 +136,4 @@ html[data-owner-motion-quiet] :is(
   .reading section > h2,#site_footer .footer-pending
 ) {
   transition-property:none!important;
-}
-
-@media (forced-colors:active) {
-  #wallpaper_intro.hero-wallpaper figure.opening::before,
-  #wallpaper_intro.hero-wallpaper figure.opening::after,
-  #wallpaper_intro .hero-copy > .lead::before {
-    background-color:CanvasText;
-    box-shadow:none;
-  }
 }

@@ -482,7 +482,7 @@ async function observeRecoveryTitle(page: Page) {
     Element.prototype.animate = function(...args: Parameters<typeof animate>) {
       const animation = animate.apply(this, args);
       if (this.matches('main .utility h1')) queueMicrotask(() => {
-        if (animation.id === 'vixie:utility-heading') entries.push(animation);
+        if (animation.id === 'vixie:bold-utility-title') entries.push(animation);
       });
       return animation;
     };
@@ -494,7 +494,7 @@ async function observeRecoveryTitle(page: Page) {
       const samples = effect.getKeyframes().map(frame => {
         const transform = String(frame.transform ?? 'none');
         const matrix = transform === 'none' ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(transform);
-        return Math.hypot(matrix.m41, matrix.m42);
+        return { travel: Math.hypot(matrix.m41, matrix.m42), scaleX: matrix.m11, opacity: frame.opacity ?? null };
       });
       return { duration: Number(effect.getTiming().duration), samples };
     });
@@ -509,8 +509,18 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     const path = androidMiss('vi') + '?platform=windows';
     await open(page, path);
     await ready(path, template('vi', 'android'));
-    const expected = reducedMotion === 'reduce' ? [] : [{ duration: 180, samples: [2, 0] }];
-    await expect.poll(observe).toEqual(expected);
+    await expect.poll(async () => (await observe()).length).toBe(reducedMotion === 'reduce' ? 0 : 1);
+    const expected = await observe();
+    if (reducedMotion === 'no-preference') {
+      const [cue] = expected;
+      expect(cue.duration).toBe(520);
+      expect(cue.samples).toHaveLength(2);
+      expect(cue.samples[0].scaleX).toBeCloseTo(.93, 3);
+      expect(cue.samples[0].travel).toBeGreaterThanOrEqual(0);
+      expect(cue.samples[0].travel).toBeLessThanOrEqual(12);
+      expect(cue.samples[1]).toEqual({ travel: 0, scaleX: 1, opacity: null });
+      expect(cue.samples[0].opacity).toBeNull();
+    }
     await page.keyboard.press('Tab');
     await expect(page.locator('.skip')).toBeFocused();
     await page.keyboard.press('Enter');

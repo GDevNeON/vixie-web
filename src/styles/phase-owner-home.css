@@ -39,11 +39,6 @@
   position:relative;
   z-index:2;
 }
-#wallpaper_intro.hero.hero-wallpaper figure.opening::before,
-#wallpaper_intro.hero.hero-wallpaper figure.opening::after {
-  z-index:2;
-  pointer-events:none;
-}
 .hero-wallpaper .hero-art,
 .hero-wallpaper .hero-art:not(:has(.failed)) {
   grid-area:2/1;
@@ -181,11 +176,6 @@
       text-wrap:wrap;
     }
   }
-}
-#wallpaper_intro.hero-wallpaper h1::after { background:var(--wallpaper-type); }
-#wallpaper_intro.hero-wallpaper:is(:target,:focus-within) h1::after,
-#wallpaper_intro.hero-wallpaper:has(.intro input[value=windows]:checked) h1::after {
-  background:var(--wallpaper-key);
 }
 .hero-wallpaper .hero-copy > .lead {
   margin:var(--space-5) auto 0;

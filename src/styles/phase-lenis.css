@@ -1,0 +1,5 @@
+/* Lenis owns only wheel interpolation. Never lock the root, alter touch
+   behavior, or disable embedded content while a wheel frame is in flight. */
+:root[data-phase-wheel="active"] {
+  scroll-behavior: auto;
+}

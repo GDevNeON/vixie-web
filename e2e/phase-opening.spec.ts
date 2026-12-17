@@ -154,7 +154,18 @@ async function inspect(page: Page, os: OS, fit = true) {
     check(scrollY === 0 && scrollX === 0, 'not an unscrolled opening');
     check(document.documentElement.scrollWidth <= width + 1, 'document overflow');
     check(document.documentElement.dataset.os === os, 'selection changed on resize');
-    const title = box(one('h1'), 'headline');
+    const heading = one('h1');
+    const paintedTitle = box(heading, 'painted headline');
+    const headingCSS = getComputedStyle(heading);
+    const m = new DOMMatrixReadOnly(headingCSS.transform === 'none' ? undefined : headingCSS.transform);
+    const [ox, oy] = headingCSS.transformOrigin.split(' ').map(value => parseFloat(value));
+    check(m.a >= .919 && m.a <= 1.001 && m.d === 1 && m.b === 0 && m.c === 0 &&
+      Math.abs(m.e) <= .01 && m.f >= 0 && m.f <= 22 && Number(headingCSS.opacity) === 1,
+    'headline transform is not the bounded readable opening cue');
+    // The authored H1 paint is narrower/moved; compare copy flow to its unchanged layout box.
+    const title = new DOMRect(paintedTitle.x - (1 - m.a) * ox - m.e, paintedTitle.y - (1 - m.d) * oy - m.f,
+      paintedTitle.width / m.a, paintedTitle.height / m.d);
+    check(inside(title, screen), 'headline layout outside opening');
     const lead = box(one('.lead'), 'lead');
     const labels = Array.from(hero.querySelectorAll<HTMLElement>('.intro label'));
     const cta = box(one('[data-download]'), 'Download');
@@ -622,14 +633,11 @@ test('C.long-text', async ({ page }, info) => {
 
 // 01-05-2: seek and interrupt the actual authored WAAPI effects. The test
 // changes only their clocks, never keyframes, style, or production timers.
+const field = 'vixie:bold-opening-field';
+const headingCue = 'vixie:bold-home-title';
 const entrance = {
-  'vixie:baseline': [0, 180],
-  'vixie:corner-top': [80, 300],
-  'vixie:corner-bottom': [200, 300],
-  'vixie:cmyk-0': [380, 160],
-  'vixie:cmyk-1': [420, 160],
-  'vixie:cmyk-2': [460, 160],
-  'vixie:cmyk-3': [500, 160],
+  [field]: [0, 880],
+  [headingCue]: [40, 620],
 };
 const cuts = ['vixie:match-cut', 'vixie:match-seam'];
 type OpeningProbe = typeof window & { openingEffects: Animation[] };
@@ -678,7 +686,9 @@ async function posture(page: Page) {
     'h1,.lead,.intro label,[data-download],#availability,figcaption,.opening .wallpaper,.opening .launcher span',
   )).filter(el => getComputedStyle(el).visibility === 'visible' && el.getClientRects().length > 0).map(el => {
     const b = el.getBoundingClientRect();
-    return { key: el.className || el.tagName, box: [b.x, b.y, b.width, b.height] };
+    const layout = el instanceof HTMLElement && el.tagName === 'H1'
+      ? [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight] : [b.x, b.y, b.width, b.height];
+    return { key: el.className || el.tagName, box: layout };
   }));
 }
 
@@ -689,7 +699,23 @@ function samePosture(actual: Awaited<ReturnType<typeof posture>>, still: Awaited
       expect(Math.abs(value - still[i].box[j]), key + ' ' + ['x', 'y', 'width', 'height'][j]).toBeLessThanOrEqual(1);
 }
 
-test('A01 A08: six opening frames keep copy, controls and art fixed; focus settles once', async ({ page }, info) => {
+async function openingPaint(page: Page) {
+  return page.locator(home).evaluate(hero => {
+    const h1 = hero.querySelector('h1')!;
+    const style = getComputedStyle(h1);
+    const m = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+    const pseudo = getComputedStyle(hero, '::before');
+    const width = hero.getBoundingClientRect().width;
+    const points = pseudo.clipPath.startsWith('polygon(') ? pseudo.clipPath.slice(8, -1).split(',').map(pair =>
+      pair.trim().split(/\s+/).map(value => parseFloat(value))) : [];
+    const firstX = points.reduce((sum, p) => sum + p[0], 0) / (points.length || 1);
+    return { width, vertices: points.length, spread: points.length ? Math.max(...points.map(p => p[0])) -
+      Math.min(...points.map(p => p[0])) : 0, firstX, opacity: Number(style.opacity), scaleX: m.a, y: m.f,
+      pointer: pseudo.pointerEvents, hidden: pseudo.content === 'none' };
+  });
+}
+
+test('A01 A08: six opening frames keep layout, controls and art fixed; focus settles once', async ({ page }, info) => {
   const [width, height] = views(info)[0];
   await page.setViewportSize({ width, height });
   const os = width <= 760 ? 'windows' : 'android';
@@ -699,21 +725,38 @@ test('A01 A08: six opening frames keep copy, controls and art fixed; focus settl
   await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: lang === 'vi' ? 'dark' : 'light' });
   await open(page, lang, os);
   await layoutReady(page);
-  const required = eligible.has(os) ? ids : ['vixie:baseline'];
   const timing = await page.evaluate(() => Object.fromEntries((window as OpeningProbe).openingEffects.map(a => {
-    const t = a.effect!.getTiming();
-    return [a.id, [t.delay, t.duration]];
+    const e = a.effect as KeyframeEffect;
+    const t = e.getTiming();
+    return [a.id, [t.delay, t.duration, e.target?.tagName, e.pseudoElement ?? null]];
   })));
-  for (const id of required) expect(timing[id], id).toEqual(entrance[id as keyof typeof entrance]);
+  expect(timing).toEqual({ [field]: [...entrance[field], 'SECTION', '::before'], [headingCue]: [...entrance[headingCue], 'H1', null] });
   const starts = await effectCounts(page, ids);
-  for (const id of ids) expect(starts[id]).toBe(timing[id] ? 1 : 0);
+  for (const id of ids) expect(starts[id]).toBe(1);
   const still = await posture(page);
-  for (const time of [0, 80, 200, 380, 500, 700]) await test.step(time + 'ms', async () => {
+  const frames: Array<Awaited<ReturnType<typeof openingPaint>>> = [];
+  for (const time of [0, 40, 200, 458, 660, 880]) await test.step(time + 'ms', async () => {
     await seek(page, ids, time);
+    await layoutReady(page);
     await inspect(page, os);
     samePosture(await posture(page), still);
+    const state = await openingPaint(page);
+    expect(state.opacity).toBe(1);
+    expect(state.y).toBeGreaterThanOrEqual(0);
+    expect(state.y).toBeLessThanOrEqual(22);
+    frames.push(state);
     await expect(page.locator(download)).toBeInViewport();
   });
+  const [first, titleStart, , diagonal, titleEnd, fieldEnd] = frames;
+  expect(first.vertices).toBe(4);
+  expect(diagonal.vertices).toBe(4);
+  expect(first.spread).toBeGreaterThan(25);
+  expect(diagonal.firstX - first.firstX, 'the diagonal sweeps ≥30% of the stage').toBeGreaterThanOrEqual(30);
+  expect(first.pointer).toBe('none');
+  expect(titleStart.scaleX).toBeCloseTo(.92, 2);
+  expect(diagonal.scaleX).toBeGreaterThan(titleStart.scaleX + .03);
+  expect(titleEnd.scaleX).toBe(1);
+  expect(fieldEnd.spread).toBe(0);
   await seek(page, ids, 200);
   await at(page, os).focus();
   await noActiveEffects(page, ids);
@@ -722,9 +765,13 @@ test('A01 A08: six opening frames keep copy, controls and art fixed; focus settl
   await focusRing(page, download);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await layoutReady(page);
+  const rest = await openingPaint(page);
+  expect([rest.scaleX, rest.y]).toEqual([1, 0]);
+  expect(rest.hidden).toBe(true);
   samePosture(await posture(page), still);
   expect(await effectCounts(page, ids)).toEqual(starts);
 });
+
 
 async function noCuts(page: Page) {
   await expect(page.locator('.outgoing,.match-seam')).toHaveCount(0);
@@ -960,7 +1007,7 @@ test('A11: match planes retire at 180ms or earlier on focus, reduce, hide and re
   await open(page, lang, initial);
   await layoutReady(page);
   const entranceStarts = await effectCounts(page, ids);
-  expect(entranceStarts['vixie:baseline']).toBe(1);
+  for (const id of ids) expect(entranceStarts[id]).toBe(1);
 
   let os: OS = initial;
   const change = async () => {

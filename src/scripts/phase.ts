@@ -1,6 +1,7 @@
 import {releases} from './releases'
 import {ease,installReferenceReveals,motion as reduced} from './reveals'
-import {installOwnerMotion} from './phase-owner-motion'
+import {installBoldMotion} from './phase-bold-motion'
+import {installPhaseWheel} from './phase-wheel'
 import {playback} from 'virtual:vixie-preview'
 import {devices, type Platform} from '../components/phase/content'
 
@@ -100,6 +101,7 @@ function field(key: string) {
   return values.length === 1 ? values[0] : null
 }
 let reveals:ReturnType<typeof installReferenceReveals> | undefined
+let wheel:ReturnType<typeof installPhaseWheel> | undefined
 const resetPlayback=playback(img=>{reveals?.settle(img);endSwap(img)})
 let opener = openers[0]
 let sheetMotion: Animation | undefined
@@ -110,6 +112,7 @@ const visible = (el: HTMLElement) => !!el.getClientRects().length && getComputed
 const visibleOpener = () => opener && visible(opener) ? opener : openers.find(visible)
 function showMenu(trigger: HTMLButtonElement, animate = true) {
   if (sheet.open || sheet.hasAttribute('open')) return
+  wheel?.cancel()
   opener = trigger
   returnToTrigger = true
   sheetMotion?.cancel()
@@ -532,7 +535,7 @@ let compactShell = phone.matches
 // Native End resolves its target before the first docking frame adds the
 // bottom inset. Keep that original target for this one keyboard gesture.
 const hasNativeScrollEnd = 'onscrollend' in document
-let endArrival: { event: KeyboardEvent; oldBottom: number; until: number; newBottom?: number; nativeSettled?: boolean } | undefined
+let endArrival: { event: KeyboardEvent; startY: number; oldBottom: number; until: number; newBottom?: number; nativeSettled?: boolean } | undefined
 function clearEndArrival() { endArrival = undefined }
 function ordinaryViewport() {
   const view = window.visualViewport
@@ -549,8 +552,9 @@ document.addEventListener('keydown', event => {
   const target = event.target
   if (!(target instanceof HTMLElement) || target.isContentEditable ||
       target.closest('input,textarea,select,dialog,[role="slider"],[role="listbox"],[role="menu"]')) return
+  const startY = scrollY
   const oldBottom = root.scrollHeight - innerHeight
-  if (oldBottom > scrollY + 1) endArrival = { event, oldBottom, until: performance.now() + 1250 }
+  if (oldBottom > startY + 1) endArrival = { event, startY, oldBottom, until: performance.now() + 1250 }
 })
 function finishEndArrival() {
   const arrival = endArrival
@@ -588,7 +592,13 @@ document.addEventListener('touchstart', clearEndArrival, { capture:true, passive
 document.addEventListener('scrollend', event => {
   const arrival = endArrival
   if (!arrival || !event.isTrusted || event.target !== document) return
-  if (Math.abs(scrollY - arrival.oldBottom) > 1) { clearEndArrival(); return }
+  if (Math.abs(scrollY - arrival.oldBottom) > 1) {
+    // Ending the preceding wheel can settle at the unchanged starting point
+    // before native End has moved. Do not confuse it with End's own endpoint.
+    if (arrival.newBottom !== undefined || bar.classList.contains('docked') ||
+        Math.abs(scrollY - arrival.startY) > 1) clearEndArrival()
+    return
+  }
   // This can precede the first dock measurement. Keep it on this gesture.
   arrival.nativeSettled = true
   finishEndArrival()
@@ -818,7 +828,8 @@ if (!recovery && transient.some(key => arrival.searchParams.has(key))) {
   history.replaceState(history.state, '', arrival)
   setLinks(current())
 }
-installOwnerMotion(earlyChoice || !!origin)
+installBoldMotion(earlyChoice || !!origin)
+wheel = installPhaseWheel({ motion:reduced, sheet })
 if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
   const indexes = field('expanded')?.split(',') ?? []
   if (indexes.length <= disclosures.length && indexes.every((value,i) =>

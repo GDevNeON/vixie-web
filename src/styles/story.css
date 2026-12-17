@@ -1,9 +1,9 @@
 /* The ink belongs to the paper. Only the rules draw; the contact, skyline,
    labels and links stay in place even when the entrance is interrupted. */
-:is(#companion_response, #device_comparison) :is(h2, h3, p) {
+:is(#companion_response, #device_comparison) p {
   position:relative;
 }
-:is(#companion_response, #device_comparison) :is(h2, h3, p)::after {
+:is(#companion_response, #device_comparison) p::after {
   content:"";
   position:absolute;
   inset-block-start:.22em;
@@ -14,16 +14,6 @@
   transform-origin:top;
   pointer-events:none;
   transition:background-color var(--dur-hover) var(--ease);
-}
-:is(#companion_response, #device_comparison) h2::after {
-  block-size:.48em;
-  background:var(--color-text);
-}
-:is(#companion_response, #device_comparison):has(.scene[data-picture=windows]) h2::after {
-  background:var(--color-text-muted);
-}
-:is(#companion_response, #device_comparison):is(:target, :focus-within) h2::after {
-  background:var(--color-accent);
 }
 #companion_response .moment:focus-within p::after,
 #device_comparison:is(:target, :focus-within) p::after {
@@ -40,10 +30,6 @@
   #companion_response > h2 {
     max-width:none;
     text-align:end;
-  }
-  #companion_response > h2::after {
-    inset-inline-start:auto;
-    inset-inline-end:calc(-1 * var(--space-2));
   }
 }
 #companion_response .moments {
@@ -109,11 +95,6 @@
 #companion_response .scene[data-picture=windows] + .caption [data-for=windows] {
   visibility:visible;
 }
-#companion_response .scene[data-picture=windows] + .caption h3::after {
-  background:var(--color-divider);
-}
-#companion_response .moment:is(:focus-within, :has(.reaction:not([hidden]))) .caption h3::after,
-#companion_response .moments:focus-within .quiet_workspace + .caption h3::after,
 #companion_response .moments:focus-within .moment[data-order="2"]::before {
   background:var(--color-accent);
 }

@@ -16,8 +16,9 @@ function readChoice(): MotionChoice {
 class MotionPreference extends EventTarget {
   private readonly system = matchMedia('(prefers-reduced-motion: reduce)')
   private selected = readChoice()
-  private reduced = this.matches
+  private reduced = this.effective()
   private volatile = false
+  private publishPending = false
 
   constructor() {
     super()
@@ -31,7 +32,22 @@ class MotionPreference extends EventTarget {
     })
   }
 
-  get matches() { return this.system.matches || this.selected === 'reduce' }
+  private effective() { return this.system.matches || this.selected === 'reduce' }
+
+  get matches() {
+    const current = this.effective()
+    // An active input may see a media flip before its MQL event, or without
+    // that event being delivered. Yield to the stricter raw value immediately,
+    // then commit it once without reentering the current input callback.
+    if (this.reduced !== current && !this.publishPending) {
+      this.publishPending = true
+      queueMicrotask(() => {
+        this.publishPending = false
+        this.sync()
+      })
+    }
+    return current
+  }
   get choice() { return this.selected }
 
   setChoice(value: MotionChoice) {
@@ -48,9 +64,10 @@ class MotionPreference extends EventTarget {
   private sync(value = this.selected) {
     const changed = value !== this.selected
     this.selected = value
-    document.documentElement.dataset.motion = this.matches ? 'reduce' : 'normal'
-    if (!changed && this.reduced === this.matches) return
-    this.reduced = this.matches
+    const current = this.effective()
+    document.documentElement.dataset.motion = current ? 'reduce' : 'normal'
+    if (!changed && this.reduced === current) return
+    this.reduced = current
     this.dispatchEvent(new Event('change'))
   }
 }
@@ -152,30 +169,11 @@ export function installReferenceReveals(resuming = false, root = document) {
     })
   }
 
-  if (hero && !hero.dataset.revealPlayed) {
-    mark(hero)
-    if (!restore && !scrollY && !still() && (!root.activeElement || root.activeElement === root.body)) {
-      const title = hero.querySelector<HTMLElement>('h1')
-      const art = hero.querySelector<HTMLElement>('.opening .art:not(.failed)')
-      if (title) play(title, 'baseline', 'scaleY(0)', 0, 180, '::after')
-      if (art) {
-        play(art, 'corner-top', 'translateX(-8px)', 80, 300, '::before')
-        play(art, 'corner-bottom', 'translateX(8px)', 200, 300, '::after')
-        art.querySelectorAll<HTMLElement>('.cmyk > i').forEach((strip, index) => {
-          play(strip, 'cmyk-' + index, 'translateY(4px)', 380 + index * 40, 160)
-        })
-      }
-    }
-  }
-
+  // The actual headline and opening aperture have one owner (phase-bold-motion).
+  // Keep component ownership and local feedback here, not a competing entrance.
+  if (hero && !hero.dataset.revealPlayed) mark(hero)
   const utility = root.querySelector<HTMLElement>('main#main > .utility')
-  if (utility && !utility.dataset.revealPlayed) {
-    mark(utility)
-    if (!restore && !scrollY && !still() && (!root.activeElement || root.activeElement === root.body)) {
-      const title = utility.querySelector<HTMLElement>('h1')
-      if (title) play(title, 'utility-heading', 'translateY(2px)', 0, 180)
-    }
-  }
+  if (utility && !utility.dataset.revealPlayed) mark(utility)
 
   // A reading cue, not an entrance. A one-pixel observation band follows
   // the setup steps through both scroll directions, including reduced mode.
@@ -218,10 +216,6 @@ export function installReferenceReveals(resuming = false, root = document) {
             section.querySelectorAll<HTMLElement>('ol > li').forEach((step, i) => {
               play(step, 'setup-' + i, 'scaleX(0)', 80 * i, 180, '::before')
             })
-          }
-          if (section.id === 'companion_response' || section.id === 'device_comparison') {
-            const title = section.querySelector<HTMLElement>(':scope > h2')
-            if (title) play(title, 'title-' + section.id, 'scaleY(0)', 0, 180, '::after')
           }
           if (section.id === 'companion_response') {
             // Register the two matched frames on one line, then the quieter
