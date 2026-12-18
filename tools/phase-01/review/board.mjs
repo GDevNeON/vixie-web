@@ -314,7 +314,9 @@ function statusPage() {
   $('#recovery-guide').href = back + '#wallpaper_setup';
 }
 if (groupIds.includes(group) && group !== 'G02' && ['proposal','history','sketch'].includes(kind) && [390,1440].includes(width)) {
-  const selected = mountGroup(group,kind,width,study,{en,vi,available});
+  const locale = ['G05','G07'].includes(group) && kind === 'proposal' ? query.get('locale') : null;
+  const initial = ['en','vi'].includes(locale) ? {...study,locale} : study;
+  const selected = mountGroup(group,kind,width,initial,{en,vi,available});
   if (parent !== window) {
     window.addEventListener('message', e => {
       if (e.origin === location.origin && e.source === parent) {

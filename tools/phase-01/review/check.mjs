@@ -42,8 +42,8 @@ async function snapshot(owner) {
   assert(normal.endsWith('</html>\n'),'Malformed standard board document');
   map.set('/index.html',Buffer.from(normal.slice(0,-1)+'\r\n'));
   // The normal Board gets its original bytes, even on the owner-mode server.
-  const view = owner ? withOwnerView(index.subarray(split+ownerTemplate.length).toString('utf8')
-    .replace(/\r\n?/g,'\n').trimStart(),owner.tutorial,owner.report) : null;
+  const view = owner ? withOwnerView(owner.sourceCopy(index.subarray(split+ownerTemplate.length).toString('utf8')
+    .replace(/\r\n?/g,'\n').trimStart()),owner.tutorial,owner.report,owner.site) : null;
   for (const lang of ['latin','vietnamese']) for (const weight of [400,600]) {
     const face = lang + '-' + weight;
     await local('/' + face + '.woff2','node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-' + face + '-normal.woff2');
@@ -112,7 +112,8 @@ async function listen(owner) {
     const cell = /^\/\?cell=(A-wide|A-close|B-wide|B-close|sketch|history)&width=(390|1440)$/.test(raw);
     const status = /^\/status\?cell=(A-wide|A-close|B-wide|B-close)&width=(390|1440)&locale=(vi|en)&os=(android|windows)&theme=(light|dark)$/.test(raw);
     const matrix = /^\/\?group=(G01|G0[3-9]|G10)&kind=(proposal|sketch|history)&width=(390|1440)$/.test(raw);
-    return raw === '/' || cell || status || matrix ? '/index.html' : raw;
+    const localTask = /^\/\?group=G0[57]&kind=proposal&width=(390|1440)&locale=(vi|en)$/.test(raw);
+    return raw === '/' || cell || status || matrix || localTask ? '/index.html' : raw;
   };
   const server = createServer((req, res) => {
     const deny = status => { res.writeHead(status); res.end(); };
@@ -139,7 +140,7 @@ async function listen(owner) {
     });
     res.end(req.method === 'HEAD' ? undefined : files.get(path));
   });
-  server.listen(owner?.keepOpen?43784:0,'127.0.0.1');
+  server.listen(owner?.keepOpen && owner.site===ownerSite?43784:0,'127.0.0.1');
   await once(server,'listening');
   return { origin: 'http://127.0.0.1:' + server.address().port,
     allows:raw=>!!view && raw==='/owner/' || files.has(toPath(raw)),
@@ -913,6 +914,25 @@ const ownerSite = Object.freeze({
   signature: 'd4ce41670ba388d11b3ddd276251935d4e7f72b75c7aeabd389e35b4f6b75040',
   cohort: 'test-results/phase-01/11-2-final-cohort',
 });
+const q20OwnerSite = Object.freeze({
+  origin: 'http://127.0.0.1:43888',
+  revision: '0e8a4bc1dac9ef80c0ada8cd4d0b10cb77e88fa9',
+  sourceHash: '4cc81ffd9b34586533a2ef73f76f8243efd73aadf98b0c880ba0c676d71f9101',
+  distHash: '21dbc7c2e5dc046c8ee06ddab8ef9deb4f684de6b76cd69d50638fadf1533fac',
+  safeHash: '04cbbcf59911a343ff40b51c687cfa46239b96db43e90e44639cce756a2b9ff9',
+  qaHash: '36988e107494dd79a5a39e0245a57c8d9d4877d855e46dc48af05219bcdc6d05',
+  cohort: 'test-results/phase-01/12-owner-revisions/cohort-q20',
+  seals: Object.freeze({
+    'build.json': '99c540edb9d6aca3a707732c83839ac78cf699db18d095a665bb94196d87b652',
+    'review-manifest.json': '8a264054946d9d3459e74d34bc1371adc83236949cfe93912c6e99706cb64296',
+    'safe-manifest.json': 'b47065a7287f352d967913548d606e42c952afc7c164c69ed13f00f3bd9e5632',
+    'source-manifest.json': '50c3baf4ec3621b911f7e822aa304ac6c945321f426ac4c550feb1d8b18f94a1',
+    'qa-manifest-20261218-0638.json': '85f5dd05528c1032739465dbcb94058b7c01cc6788f1379574fbdad4e867fdec',
+    'obligation-union-20261218-0638.json': '4da87bf118c9fad23f36a66b4c187a8fa08ab488d6f39daef578b19f6b401603',
+  }),
+});
+const legacyOutcomePath = ownerSite.cohort+'/owner-outcomes-vi.json';
+const legacyOutcomeHash = 'fb29bae33d09bb1fa41cbaf65b400ed244a6aa8c22a5347f611b59d0663919ae';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const fileHash = /^[0-9a-f]{64}$/;
 const languageCodes = ['vi','en'];
@@ -950,7 +970,7 @@ function ownerText(value) {
   return escapeOwner(value);
 }
 
-function renderOutcomes(report) {
+function renderOutcomes(report, archived = false) {
   exactKeys(report,['schema','siteRevision','groups']);
   assert.equal(report.schema,2);
   assert.equal(report.siteRevision,ownerSite.revision);
@@ -978,7 +998,7 @@ function renderOutcomes(report) {
         assert.equal(row.disposition,100*row.score>95*row.max?'clear':'open');
         if(row.disposition==='open')assert(issue);
       }
-      const cohort = row.current?'Đợt kiểm tra cuối':'Đợt kiểm tra trước';
+      const cohort = archived ? 'Lưu trữ trước Q20' : row.current?'Đợt kiểm tra cuối':'Đợt kiểm tra trước';
       const result = row.disposition==='unscored'?'Chưa chấm' :
         row.score+'/'+row.max+(row.disposition==='clear'?' · Vượt ngưỡng điểm':' · Còn mở');
       const label = ownerText(row.nameVi);
@@ -999,8 +1019,8 @@ function renderOutcomes(report) {
     '<ul class="open-items">'+pending.join('')+'</ul></details>'};
 }
 
-function withOwnerView(source, tutorial, report) {
-  const app = reviewOrigin(ownerSite.origin);
+function withOwnerView(source, tutorial, report, site) {
+  const app = reviewOrigin(site.origin);
   reviewOrigin(tutorial);
   assert.notEqual(tutorial,app);
   const swap = (key, value) => {
@@ -1031,10 +1051,10 @@ function withOwnerView(source, tutorial, report) {
   assert.equal(linked.length,appLinks.length+tutorialLinks.length+localLinks.size+jumps.size);
   assert.equal(new Set(linked).size,linked.length,'Duplicate owner destination');
   source=source.replaceAll('{{APP}}',app).replaceAll('{{TUTORIAL}}',tutorial);
-  swap('{{REVISION}}',ownerSite.revision);
+  swap('{{REVISION}}',site.revision);
   swap('<!-- OWNER-GAPS -->','<details id="owner-history"><summary>Giới hạn của từng bản đối chiếu cũ</summary><dl>'+
     groups.map(({id},i)=>'<dt>'+id+' · '+ownerGroupNames[i]+'</dt><dd>'+ownerGaps[i]+'</dd>').join('')+'</dl></details>');
-  const outcomes=renderOutcomes(report);
+  const outcomes=renderOutcomes(report,site===q20OwnerSite);
   swap('<!-- OWNER-OPEN -->',outcomes.open);
   swap('<!-- OWNER-OUTCOMES -->',outcomes.audit);
   const style = [...source.matchAll(/<style>([\s\S]+?)<\/style>/g)];
@@ -1085,13 +1105,131 @@ async function inspectOwnerBuild() {
     assert.equal(response.status,404,'Private Board path visible on the app: '+path);
     assert(!(await response.text()).includes('id="owner-review"'));
   }
-  const outcomes=await readFile(join(root,ownerSite.cohort,'owner-outcomes-vi.json'));
-  assert.equal(sha256(outcomes),'fb29bae33d09bb1fa41cbaf65b400ed244a6aa8c22a5347f611b59d0663919ae',
-    'Owner outcome evidence changed');
-  return {paths:new Set(files.map(path=>'/'+path)),cohort,report:JSON.parse(outcomes)};
+  return {paths:new Set(files.map(path=>'/'+path)),cohort,report:await archivedOutcomes()};
 }
 
-function ownerAppPath(url, paths) {
+async function archivedOutcomes() {
+  const outcomes=await readFile(join(root,legacyOutcomePath));
+  assert.equal(sha256(outcomes),legacyOutcomeHash,'Owner outcome evidence changed');
+  return JSON.parse(outcomes);
+}
+
+async function inspectQ20OwnerBuild() {
+  const site=q20OwnerSite, origin=reviewOrigin(site.origin);
+  const allowedTooling=new Set(['tools/phase-01/review/check.mjs','tools/phase-01/review/q20-owner-copy.mjs',
+    'tools/phase-01/review/board.mjs','tools/phase-01/review/groups.mjs',
+    'tools/phase-01/tutorial/widgets.mjs','tools/phase-01/tutorial/study.css',
+    'tools/phase-01/tutorial/shots.mjs','tools/phase-01/tutorial/check.mjs']);
+  const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true});
+  assert.equal(git(['merge-base','--is-ancestor',site.revision,'HEAD']),'','Expected accepted app ancestor');
+  const changed=git(['diff','--name-only','-z',site.revision,'--','.']).split('\0').filter(Boolean);
+  assert(changed.every(name=>allowedTooling.has(name)),'Unexpected tracked difference from accepted Q20: '+changed.filter(name=>!allowedTooling.has(name)));
+  const commits=git(['rev-list',site.revision+'..HEAD']).trim().split(/\s+/).filter(Boolean);
+  for(const head of commits){
+    const files=git(['diff-tree','-m','--no-commit-id','-r','--name-only','-z',head]).split('\0').filter(Boolean);
+    assert(files.every(name=>allowedTooling.has(name)),'Only private owner-check tooling may follow the accepted app commit');
+  }
+  const untracked=git(['ls-files','--others','--exclude-standard','-z','--','.']).split('\0').filter(Boolean);
+  assert(untracked.every(name=>allowedTooling.has(name)),'Unexpected untracked files in accepted Q20 checkout');
+
+  const readSealed=async (name, hash)=>{
+    assert(fileHash.test(hash) && /^[A-Za-z0-9_.-]+$/.test(name),'Unpinned Q20 receipt');
+    const bytes=await readFile(join(root,site.cohort,name));
+    assert.equal(sha256(bytes),hash,'Q20 receipt changed: '+name);
+    return JSON.parse(bytes);
+  };
+  const readPinned=name=>readSealed(name,site.seals[name]);
+  const [build,review,safe,source,qa,union]=await Promise.all([
+    readPinned('build.json'),readPinned('review-manifest.json'),readPinned('safe-manifest.json'),
+    readPinned('source-manifest.json'),readPinned('qa-manifest-20261218-0638.json'),
+    readPinned('obligation-union-20261218-0638.json'),
+  ]);
+  const pinnedPath=name=>/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name);
+  async function verifyInputs(inputs, digest, count) {
+    assert.equal(Object.keys(inputs).length,count);
+    assert.equal(sha256(JSON.stringify(inputs)),digest,'Q20 input-ledger digest mismatch');
+    let queue=[];
+    for(const [name,hash] of Object.entries(inputs)){
+      assert(/^(?:[A-Za-z0-9_-]+\/|\[lang\]\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name) && fileHash.test(hash),
+        'Bad Q20 input: '+name);
+      queue.push(readFile(join(root,name)).then(bytes=>assert.equal(sha256(bytes),hash,'Q20 input changed: '+name)));
+      if(queue.length===8){await Promise.all(queue);queue=[];}
+    }
+    await Promise.all(queue);
+  }
+  assert.equal(source.sourceHash,site.sourceHash);
+  assert.equal(source.sourceFiles,120);
+  assert.equal(qa.source,site.sourceHash);
+  assert.equal(qa.hash,site.qaHash);
+  await verifyInputs(source.inputs,site.sourceHash,120);
+  await verifyInputs(qa.inputs,site.qaHash,33);
+
+  for(const [manifest,mode,count,images,port,digest,reading] of [
+    [review,'review',69,24,43888,site.distHash,['en/docs/reading/index.html','vi/docs/reading/index.html']],
+    [safe,'safe',43,0,43889,site.safeHash,[]],
+  ]) {
+    const {files,...brief}=manifest;
+    const expected={mode,sourceHash:site.sourceHash,sourceFiles:120,distHash:digest,fileCount:count,images,reading,port};
+    assert.deepEqual(brief,expected);
+    assert.deepEqual(build.find(item=>item.mode===mode),expected);
+    assert.equal(Object.keys(files).length,count);
+    assert.equal(Object.keys(files).filter(name=>name.endsWith('.webp')).length,images);
+    assert.deepEqual(Object.keys(files).filter(name=>name.includes('/docs/reading/')),reading);
+    assert.equal(sha256(JSON.stringify(files)),digest);
+    assert(Object.entries(files).every(([name,hash])=>pinnedPath(name) && fileHash.test(hash)),
+      'Unpinned Q20 distribution path or hash');
+  }
+  assert.equal(build.length,2);
+  assert.deepEqual(qa.verified,[
+    {mode:'review',port:43888,files:69,dist:site.distHash},
+    {mode:'safe',port:43889,files:43,dist:site.safeHash},
+  ]);
+  assert.equal(union.prod,site.sourceHash);
+  assert.equal(union.qa,site.qaHash);
+  assert.deepEqual(union.review,{total:369,archivedUntouched:207,rerunAffected:162,
+    files:['phase-coverage.spec.ts','phase-errors.spec.ts'],rawFirstFailures:6});
+  assert.deepEqual(union.safe,{fresh:357});
+  for(const [keys,count] of [[union.unchangedTestIds,207],[union.correctedSuiteTestIds,162],[union.freshSafeIds,357]]){
+    assert.equal(keys.length,count);
+    assert.equal(new Set(keys).size,count);
+  }
+  assert.equal(new Set([...union.unchangedTestIds,...union.correctedSuiteTestIds]).size,369);
+  assert.deepEqual(Object.keys(union.exactReports).sort(),[
+    'review-final-20261218-0638.json','review-focus-20261218-0609.json','safe-final-20261218-0638.json',
+  ]);
+  const reports=Object.fromEntries(await Promise.all(Object.entries(union.exactReports)
+    .map(async ([name,hash])=>[name,await readSealed(name,hash)])));
+  for(const [name,count] of [['review-final-20261218-0638.json',162],['safe-final-20261218-0638.json',357]]){
+    const report=reports[name],stats=report.stats;
+    assert.deepEqual(report.errors,[],'Q20 final report contained global errors');
+    assert.deepEqual([stats.expected,stats.skipped,stats.unexpected,stats.flaky],[count,0,0,0],name);
+  }
+
+  const files=Object.keys(review.files).sort();
+  const localFetch=path=>fetch(origin+path,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  async function check(path,name,status=200) {
+    assert(Object.hasOwn(review.files,name),'Unpinned Q20 preview file');
+    const response=await localFetch(path);
+    assert.equal(response.status,status,'Q20 live status: '+path);
+    assert.equal(sha256(Buffer.from(await response.arrayBuffer())),review.files[name],'Q20 live bytes: '+path);
+  }
+  for(let i=0;i<files.length;i+=4)await Promise.all(files.slice(i,i+4).map(name=>check('/'+name,name)));
+  await check('/','index.html');
+  for(const lang of languageCodes){
+    await check('/'+lang+'/?platform=android',lang+'/index.html');
+    await check('/'+lang+'/docs/reading/?platform=windows',lang+'/docs/reading/index.html');
+  }
+  await check('/vi/docs/android/missing/?platform=windows','404.html',404);
+  for(const path of ['/owner/','/tools/phase-01/review/','/tools/phase-01/tutorial/','/'+legacyOutcomePath,
+    '/'+site.cohort+'/review-manifest.json']){
+    const response=await localFetch(path);
+    assert.equal(response.status,404,'Private evidence visible on the Q20 app: '+path);
+    assert(!(await response.text()).includes('id="owner-review"'));
+  }
+  return {paths:new Set(files.map(name=>'/'+name)),cohort:review,report:await archivedOutcomes()};
+}
+
+function ownerAppPath(url, paths, q20 = false) {
   if(!url.search && paths.has(url.pathname))return true;
   if(url.pathname==='/' && !url.search)return true;
   if(!/^\/(?:vi|en)\/(?:docs\/reading\/|docs\/|download\/|explore\/|demo\/|coming-soon\/|404\/(?:android\/)?)?$/.test(url.pathname))return false;
@@ -1100,8 +1238,10 @@ function ownerAppPath(url, paths) {
   if(!url.search)return true;
   if(/^\/(?:vi|en)\/coming-soon\/$/.test(url.pathname))
     return /^\?(?:platform=(?:android|windows)(?:&topic=(?:terms|privacy|creators))?|topic=(?:terms|privacy|creators)(?:&platform=(?:android|windows))?)$/.test(url.search);
-  if(/^\/(?:vi|en)\/docs\/reading\/$/.test(url.pathname))
+  if(/^\/(?:vi|en)\/docs\/reading\/$/.test(url.pathname)){
+    if(q20)return /^\?platform=(?:android|windows)(?:&resume=(?:sheet|actions|mast|footer)-language(?:&parent=part-[0-4])?(?:&expanded=(?:0|1|0%2C1))?(?:&menu=(?:actions|mast)-menu&offset=(?:0|[1-9]\d{0,4}))?)?$/.test(url.search);
     return /^\?platform=(?:android|windows)(?:&resume=(?:sheet|actions|footer)-language(?:&parent=part-[0-4])?(?:&menu=actions-menu&offset=(?:0|[1-9]\d{0,4}))?)?$/.test(url.search);
+  }
   return /^\?platform=(?:android|windows)$/.test(url.search);
 }
 
@@ -1111,11 +1251,13 @@ function ownerTutorialPath(url) {
   return /^\/(?:study\.css|(?:widgets|shots|timeline)\.mjs|gsap\.js|fonts\/ibm-plex-(?:sans-(?:latin|vietnamese)-(?:400|600)|mono-(?:latin|vietnamese)-600)-normal\.woff2)$/.test(url.pathname);
 }
 
-async function probeOwnerRoutes(local,tutorial) {
+async function probeOwnerRoutes(local,tutorial,site) {
   const result=(origin,path,init)=>fetch(origin+path,{redirect:'manual',signal:AbortSignal.timeout(10000),...init});
   for(const path of ['/owner','/owner/?lang=vi','/owner/?x=1','/owner/%69ndex.html','/owner-outcomes.json','/owner-outcomes-vi.json',
     '/test-results/phase-01/11-2-final-cohort/owner-outcomes.json',
-    '/test-results/phase-01/11-2-final-cohort/owner-outcomes-vi.json']){
+    '/test-results/phase-01/11-2-final-cohort/owner-outcomes-vi.json',
+    ...(site===q20OwnerSite?['/q20-owner-copy.mjs','/'+site.cohort+'/review-manifest.json',
+      '/'+site.cohort+'/obligation-union-20261218-0638.json']:[])]){
     assert.equal((await result(local,path)).status,404);
   }
   assert.equal((await result(local,'/owner/',{method:'POST'})).status,405);
@@ -1135,15 +1277,207 @@ async function probeOwnerRoutes(local,tutorial) {
     assert(!/(id="owner-review"|phase-01-owner-template|\/owner\/)/.test(html),'Standard Board exposed private entry');
     assert.equal(sha256(html),'1169ff2256555aca08524d30f64d4450c258a8e99790ca55c895e34eb2e95a11','Standard Board bytes changed');
   }
+  if(site===q20OwnerSite){
+    for(const group of ['G05','G07']){
+      const task='/?group='+group+'&kind=proposal&width=';
+      for(const width of widths)for(const locale of languageCodes){
+        const path=task+width+'&locale='+locale;
+        const response=await result(local,path);
+        assert.equal(response.status,200,path);
+        assert.equal(sha256(await response.text()),'1169ff2256555aca08524d30f64d4450c258a8e99790ca55c895e34eb2e95a11');
+        const head=await result(local,path,{method:'HEAD'});
+        assert.equal(head.status,200,path);
+        assert.equal(await head.text(),'');
+      }
+      for(const path of [
+        task+'390&locale=fr',task+'390&locale=EN',task+'320&locale=vi',task+'390&locale=vi&locale=en',
+        task+'390&locale=vi&group='+group,task+'390&locale=vi&os=windows',task+'390&locale=%76i',
+        '/?group='+group+'&kind=proposal&locale=vi&width=390','/?group='+group+'&kind=history&width=390&locale=vi',
+        '/?group='+group+'&kind=sketch&width=390&locale=en',
+      ])assert.equal((await result(local,path)).status,404,path);
+    }
+    assert.equal((await result(local,'/?group=G04&kind=proposal&width=390&locale=vi')).status,404);
+  }
   for(const path of ['/?player&platform=linux&lang=vi','/?player&platform=android&lang=vi&extra=1',
     '/?lang=vi&from=linux','/owner/','/package.json']){
     assert.equal((await result(tutorial,path)).status,404);
   }
 }
 
-async function walkOwner(local, tutorial, paths, report) {
-  const origin=ownerSite.origin, entry=local.origin+'/owner/';
-  await probeOwnerRoutes(local.origin,tutorial);
+async function verifyLiveOwnerBoard(browser,page,local,e) {
+  const control=(root,name)=>root.locator('#controls select[name='+name+']');
+  const fr=(root,group,w)=>root.frameLocator('[data-key="'+group+'-proposal-'+w+'"] iframe');
+  const readonly='[data-test=share-address]', openLink='[data-test=share-open]';
+  const copy=name=>({
+    en:{title:'Local preview link',notice:'Opens only on this computer. The link keeps the language and device, not the paused state. It does not transfer to another device or start an installer.',open:'Open local preview in a new tab',guide:name==='Windows'?'See Windows pre-installation checks':'Open the Android setup guide'},
+    vi:{title:'Liên kết xem nội bộ',notice:'Chỉ mở trên máy này. Liên kết giữ ngôn ngữ và thiết bị, không giữ trạng thái tạm dừng. Không chuyển sang thiết bị khác hay mở trình cài đặt.',open:'Mở bản xem nội bộ trong tab mới',guide:name==='Windows'?'Xem kiểm tra trước khi cài Windows':'Mở hướng dẫn thiết lập Android'},
+  });
+  for(const [locale,w,h] of [['en',390,844],['vi',1440,900]]){
+    // Popup documents inherit their browser context's true viewport, not a
+    // page-local resize. The shared fixture width is not an emulation knob.
+    const context=await browser.newContext({viewport:{width:w,height:h},serviceWorkers:'block',
+      acceptDownloads:false,reducedMotion:'reduce'});
+    const unexpected=[];
+    await context.route('**/*',route=>{
+      const req=route.request(), address=new URL(req.url());
+      if(req.method()==='GET' && address.origin===local.origin && local.allows(address.pathname+address.search))
+        return route.continue();
+      unexpected.push(req.method()+' '+req.url());return route.abort('blockedbyclient');
+    });
+    context.on('page',p=>{
+      p.on('pageerror',error=>unexpected.push(error.message));
+      p.on('download',item=>unexpected.push('Unexpected download '+item.suggestedFilename()));
+    });
+    try{
+      const checklist=await context.newPage();
+      assert.equal((await checklist.goto(local.origin+'/owner/'))?.status(),200);
+      await checklist.locator('#owner-compare > summary').press('Enter');
+      const [board]=await Promise.all([context.waitForEvent('page'),checklist.locator('#comparison-board').press('Enter')]);
+      await e(board).toHaveURL(local.origin+'/');
+      await control(board,'group').selectOption('G05');
+      await control(board,'width').selectOption(String(w));
+      await control(board,'locale').selectOption(locale);
+      const source=fr(board,'G05',w);
+      for(const os of (w===390?['windows','android']:['android','windows'])){
+        const names=copy(os==='windows'?'Windows':'Android')[locale];
+        await e(source.locator('html')).toHaveAttribute('lang',locale);
+        await source.locator('[data-test=primary]').selectOption(os);
+        assert.deepEqual(await source.locator('.fixture').evaluate(()=>[innerWidth,innerHeight]),[w,h]);
+        const details=source.locator('details:has('+readonly+')');
+        const summary=details.locator('summary');
+        await e(summary).toHaveText(names.title);
+        if(await details.getAttribute('open')===null)await summary.press('Enter');
+        await e(details).toHaveAttribute('open','');
+        await e(details.getByText(names.notice,{exact:true})).toBeVisible();
+        const share=source.locator(readonly), anchor=source.locator(openLink);
+        const sourcePause=source.locator('[data-test=pause]');
+        await e(sourcePause).toHaveAttribute('aria-pressed','false');
+        await sourcePause.press('Enter');
+        await e(sourcePause).toHaveAttribute('aria-pressed','true');
+        const url=local.origin+'/?group=G05&kind=proposal&width='+w+'&locale='+locale+'#'+os;
+        await e(share).toHaveAttribute('readonly','');
+        await e(share).toHaveValue(url);
+        await e(anchor).toHaveAttribute('href',url);
+        await e(anchor).toHaveAttribute('target','_blank');
+        await e(anchor).toHaveAccessibleName(names.open);
+        const rel=(await anchor.getAttribute('rel')).split(/\s+/);
+        assert(rel.includes('noopener') && rel.includes('noreferrer'));
+        const tabs=context.pages();
+        const [fresh]=await Promise.all([context.waitForEvent('page'),anchor.press('Enter')]);
+        try {
+          assert(!tabs.includes(fresh));
+          await e(fresh).toHaveURL(url);
+          await e(fresh.locator('html')).toHaveAttribute('lang',locale);
+          await e(fresh.locator('.fixture')).toHaveAttribute('data-kind','proposal');
+          await e(fresh.locator('[data-test=primary]')).toHaveValue(os);
+          await e(fresh.locator('.fixture-device-status [data-device-status='+os+']')).toBeVisible();
+          assert.deepEqual(await fresh.locator('.fixture').evaluate(()=>[innerWidth,innerHeight,window.opener===null]),[w,h,true]);
+          await e(fresh.locator('[data-test=pause]')).toHaveAttribute('aria-pressed','false');
+          const guide=fresh.getByRole('link',{name:names.guide,exact:true});
+          const path='/?group=G07&kind=proposal&width='+w+'&locale='+locale+'#'+os;
+          await e(guide).toBeVisible();
+          await e(guide).toHaveAttribute('href',path);
+          assert.equal(await guide.getAttribute('target'),null,'G07 guide should follow the ordinary local link');
+          const [guideResponse]=await Promise.all([
+            fresh.waitForResponse(res=>res.request().isNavigationRequest() && res.url()===local.origin+path.split('#')[0]),
+            guide.press('Enter'),
+          ]);
+          assert.equal(guideResponse.status(),200);
+          await e(fresh).toHaveURL(local.origin+path);
+          await e(fresh.locator('html')).toHaveAttribute('data-group','G07');
+          await e(fresh.locator('html')).toHaveAttribute('lang',locale);
+          await e(fresh.locator('.fixture .steps')).toHaveCount(1);
+          await e(fresh.locator('.fixture-device-status,[data-test=pause]')).toHaveCount(0);
+          const selected=fresh.locator('.steps > div > h2'), english=locale==='en';
+          if(os==='windows'){
+            await e(selected).toHaveText(english?'Windows · Check the Windows download status':'Windows · Kiểm tra bản tải Windows');
+            await e(fresh.locator('#windows-status-step-1 h2')).toHaveText(english?'1. Select Windows':'1. Chọn Windows');
+            await e(fresh.locator('#windows-status-step-2 h2')).toHaveText(english?'2. Read the release status':'2. Đọc tình trạng phát hành');
+            await e(fresh.locator('#windows-status-step-2 p')).toHaveText(english?
+              'Read the release information before looking for an installer. Nothing is available from this example.':
+              'Đọc thông tin phát hành trước khi tìm trình cài đặt. Ví dụ này không cung cấp tệp tải.');
+            await e(fresh.locator('[download]')).toHaveCount(0);
+            await e(fresh.locator('#windows-status-step-3 h2')).toHaveText(english?'3. Return to Help or Download':'3. Quay về Trợ giúp hoặc Download');
+          } else {
+            await e(selected).toHaveText(english?'Android · Preview a wallpaper in Library':'Android · Xem trước hình nền trong Library');
+            await e(fresh.locator('#wallpaper-step-1 h2')).toHaveText(english?'1. Open Library and Wallpaper':'1. Mở Library và chọn Wallpaper');
+            await e(fresh.locator('#wallpaper-step-2 h2')).toHaveText(english?'2. Open Wallpaper Detail':'2. Mở Detail của hình nền');
+            await e(fresh.locator('#wallpaper-step-3 h2')).toHaveText(english?'3. Review and leave':'3. Kiểm tra rồi rời bản xem trước');
+          }
+        } finally { await fresh.close(); }
+        await board.bringToFront();
+        await e(anchor).toBeFocused();
+        await e(sourcePause).toHaveAttribute('aria-pressed','true');
+        await e(details).toHaveAttribute('open','');
+        assert.deepEqual(context.pages(),tabs);
+      }
+      await board.close();
+      await checklist.bringToFront();
+      await e(checklist.locator('#comparison-board')).toBeFocused();
+      await e(checklist.locator('#owner-compare')).toHaveAttribute('open','');
+      assert.deepEqual(unexpected,[]);
+    } finally { await context.close(); }
+  }
+
+  {
+    await control(page,'group').selectOption('G10');
+    await control(page,'width').selectOption('390');
+    const frame=fr(page,'G10',390);
+    const use=key=>frame.locator('[data-test='+key+']');
+    const fixture=use('fixture'), zoom=use('zoom'), framing=use('framing'), note=use('caption'), reset=use('framing-reset');
+    const caption=frame.locator('#framing-note'), picture=frame.locator('.fixture-stage .still-surface > img');
+    const status=frame.locator('.fixture-status');
+    const stored=()=>frame.locator('main').evaluate(()=>{
+      const entries=state=>Array.from({length:state.length},(_,i)=>state.key(i)).sort().map(key=>[key,state.getItem(key)]);
+      return [entries(localStorage),entries(sessionStorage)];
+    });
+    const state=async()=>{
+      const crop=await picture.evaluate(img=>({scale:img.style.scale,origin:img.style.transformOrigin}));
+      return [await zoom.inputValue(),await framing.inputValue(),await note.inputValue(),await caption.textContent(),
+        await caption.isVisible(),crop.scale,crop.origin];
+    };
+    await e(fixture).toHaveValue('normal');
+    await e.poll(()=>picture.evaluate(img=>img.complete&&img.naturalWidth>0)).toBe(true);
+    const storage=await stored(), original=await frame.locator('.fixture').elementHandle();
+    assert(original);
+    await zoom.press('ArrowRight');
+    await framing.selectOption('left');
+    await note.pressSequentially('First caption');
+    await note.press('Enter');
+    await e(framing).toBeFocused();
+    await note.fill('');
+    await note.pressSequentially('Second draft');
+    const adjusted=['110','left','Second draft','First caption',true,'1.1','left center'];
+    await e.poll(state).toEqual(adjusted);
+    await fixture.selectOption('long');
+    assert(!(await original.evaluate(el=>el.isConnected)),'G10 fixture did not genuinely remount');
+    await e(fixture).toBeFocused();
+    await e(fixture).toHaveValue('long');
+    await e.poll(state).toEqual(adjusted);
+    await e(frame.locator('.demo-editor output')).toHaveText('110%');
+    await note.press('Escape');
+    await e(framing).toBeFocused();
+    await e.poll(state).toEqual(['110','left','First caption','First caption',true,'1.1','left center']);
+    await note.fill('');
+    await note.pressSequentially('Third draft');
+    const startStatus=await status.textContent();
+    await use('primary').press('Enter');
+    await e(status).not.toHaveText(startStatus);
+    const activeStatus=await status.textContent();
+    await reset.press('Enter');
+    await e(reset).toBeFocused();
+    await e.poll(state).toEqual(['100','center','','',false,'','']);
+    await e(frame.locator('.demo-editor output')).toHaveText('100%');
+    await e(status).toHaveText(activeStatus);
+    await fixture.selectOption('normal');
+    await e.poll(state).toEqual(['100','center','','',false,'','']);
+    assert.deepEqual(await stored(),storage,'G10 framing must not persist private input in browser storage');
+  }
+}
+
+async function walkOwner(local, tutorial, paths, report, site) {
+  const origin=site.origin, entry=local.origin+'/owner/', q20=site===q20OwnerSite;
+  await probeOwnerRoutes(local.origin,tutorial,site);
   const browser=await chromium.launch();
   const checks=[];
   const e=expect.configure({timeout:8000});
@@ -1154,7 +1488,7 @@ async function walkOwner(local, tutorial, paths, report) {
     await context.route('**/*',async route=>{
       const req=route.request();
       const url=new URL(req.url());
-      const allowed=req.method()==='GET' && (url.origin===origin ? ownerAppPath(url,paths) :
+      const allowed=req.method()==='GET' && (url.origin===origin ? ownerAppPath(url,paths,q20) :
         url.origin===tutorial ? ownerTutorialPath(url) : url.origin===local.origin ? local.allows(url.pathname+url.search) : false);
       if(allowed)return route.continue();
       errors.push('Unexpected request: '+url.origin+url.pathname+url.search);
@@ -1305,17 +1639,33 @@ async function walkOwner(local, tutorial, paths, report) {
     const footerLanguage=page.locator('#footer-language');
     await e(footerLanguage).toBeInViewport({ratio:.99});
     await e(page.locator('#site_footer [data-download]')).toHaveAttribute('href','/vi/download/?platform=windows');
+    const previousArticle=page.url();
     const fromFooter=await switchLanguage('#footer-language','en','footer-language',last);
     assert(!fromFooter.searchParams.has('menu'));
     await viewportLines(last,true);
     await e(page.locator('#part-4 :is(a,button)')).toHaveCount(0);
+    if(q20){
+      const back=page.locator('#part-4 + #reading-back');
+      assert.equal(new URL(previousArticle).pathname,'/vi/docs/reading/','N20 must return to the real preceding VI article');
+      await e(back).toHaveCount(1);
+      await e(back).toHaveAccessibleName(en['phase.articleBack']);
+      await e(back).toHaveAttribute('href','/en/docs/?platform=windows');
+      assert(await back.evaluate(el=>Boolean(el.compareDocumentPosition(document.getElementById('site_footer')) &
+        Node.DOCUMENT_POSITION_FOLLOWING)),'N20 must stay outside the unchanged footer');
+      await back.press('Enter');
+      await e(page).toHaveURL(previousArticle);
+      await page.goForward();
+      await e(page).toHaveURL(origin+'/en/docs/reading/?platform=windows'+last);
+      await viewportLines(last,true);
+    }
     await e(page.locator('#site_footer a[href*="/docs/reading/"]:not([data-language])')).toHaveCount(0);
     await page.locator('.action-bar.docked [data-download]').press('Enter');
     await e(page).toHaveURL(origin+'/en/download/?platform=windows');
     await page.goBack();
     await e(page).toHaveURL(origin+'/en/docs/reading/?platform=windows'+last);
     await viewportLines(last,true);
-    checks.push('Last rendered line above dock, four footer groups and policies, footer EN switch, no N20 shortcut, Windows Download then Back');
+    checks.push(q20?'Last line above dock, unchanged footer, native language switch and N20 Back then Forward, Windows Download then Back':
+      'Last rendered line above dock, four footer groups and policies, footer EN switch, no N20 shortcut, Windows Download then Back');
 
     evidenceMotion='no-preference';
     await open('#home-en',origin+'/en/?platform=android');
@@ -1323,7 +1673,7 @@ async function walkOwner(local, tutorial, paths, report) {
     await open('#home-vi',origin+'/vi/?platform=android');
     await e(page.locator('html')).toHaveAttribute('lang','vi');
     assert.deepEqual(await page.locator('main > section[id]').evaluateAll(nodes=>nodes.map(n=>n.id)),labels);
-    const scene=page.locator('#wallpaper_intro .opening');
+    const scene=page.locator(q20?'#wallpaper_intro [data-home-opening]':'#wallpaper_intro .opening');
     const lead=page.locator('#wallpaper_intro [data-download]');
     await e(scene).toHaveAttribute('data-ready','android');
     const raw=await scene.locator('img.wallpaper').getAttribute('data-windows');
@@ -1337,7 +1687,7 @@ async function walkOwner(local, tutorial, paths, report) {
     try {
       await page.locator('.platforms.intro input[value=windows]').check();
       await e(scene).toHaveAttribute('data-pending','windows');
-      await e(scene).toHaveAttribute('data-ready','android');
+      if(!q20)await e(scene).toHaveAttribute('data-ready','android');
       await e(scene).toHaveAttribute('aria-busy','true');
       await e(lead).toHaveAttribute('href','/vi/download/?platform=windows');
       releaseFailure();
@@ -1347,7 +1697,16 @@ async function walkOwner(local, tutorial, paths, report) {
       await e(scene.locator('.art.failed')).toHaveCount(1);
       await e(scene.locator('.art.failed')).toBeHidden();
       await e(scene.locator('[data-image-status=unavailable]')).toBeVisible();
-      await e(scene.locator('.fallback-actions a[href*="/docs/"]')).toBeVisible();
+      if(q20){
+        const fallback=scene.locator('.image-fallback');
+        await e(fallback.locator('a')).toHaveCount(1);
+        const guide=fallback.getByRole('link',{name:vi['phase.seeGuide'],exact:true});
+        await e(guide).toBeVisible();
+        await e(guide).toHaveAttribute('href','/vi/docs/?platform=windows#guides');
+        await e(fallback.locator('[data-image-status=unavailable]')).toHaveText(vi['phase.imageError'],{useInnerText:true});
+        await e(scene.locator('figcaption')).toBeVisible();
+        await e(scene.locator('figcaption').locator('[data-for=windows]')).toBeVisible();
+      } else await e(scene.locator('.fallback-actions a[href*="/docs/"]')).toBeVisible();
       assert(failedRequests>0,'No selected poster request intercepted');
       await lead.press('Enter');
       await e(page).toHaveURL(origin+'/vi/download/?platform=windows');
@@ -1366,11 +1725,21 @@ async function walkOwner(local, tutorial, paths, report) {
     await page.locator('.platforms.compare input[value=windows]').check();
     await e(page.locator('#device_comparison [data-scene]')).toHaveAttribute('data-ready','windows');
     assert.equal(await page.evaluate(()=>document.getAnimations().filter(anim=>/vixie:match-(?:cut|seam)/.test(anim.id)).length),0);
+    if(q20){
+      const selected=page.locator('#device_comparison [data-scene] img.wallpaper');
+      await e.poll(()=>selected.evaluate(img=>img.complete && img.naturalWidth>0 &&
+        img.currentSrc===new URL(img.dataset.windows,location.href).href)).toBe(true);
+      await e(page.locator('[data-gsap-cinema],[data-anime-type],[data-cinema-retained]')).toHaveCount(0);
+    }
     await open('#waiting',origin+'/vi/coming-soon/?topic=terms');
     await e(page.locator('html')).toHaveAttribute('data-topic','terms');
     await e(page.locator('[data-topic-copy=terms]')).toBeVisible();
     await open('#not-found',origin+'/vi/404/android/');
     await e(page.locator('[data-error-kind=android] .release-actions a[href*="/docs/"]').first()).toBeVisible();
+    if(q20){
+      await e(page.locator('main h1')).toHaveText(vi['phase.androidMissing']);
+      await e(page.locator('main .error-reason[lang=vi]').getByRole('link',{name:vi['phase.openHelp'],exact:true})).toBeVisible();
+    }
     checks.push('Home compare and decoded Windows still in reduced motion, named waiting topic and Android recovery');
     evidenceMotion='reduce';
     await open('#comparison-board',local.origin+'/');
@@ -1379,6 +1748,10 @@ async function walkOwner(local, tutorial, paths, report) {
       [...new Set(nodes.map(n=>n.dataset.group))].sort()),groupIds);
     await page.locator('#controls select[name=locale]').selectOption('en');
     await e(page.frameLocator('[data-key="G03-proposal-390"] iframe').locator('html')).toHaveAttribute('lang','en');
+    if(q20){
+      await verifyLiveOwnerBoard(browser,page,local,e);
+      checks.push('G05 trusted local-only EN/VI preview tabs and real A2/W1 guide paths; G10 framing/caption continuity, native Reset and no storage');
+    }
     await open('#failure-example',local.origin+'/?group=G03&kind=proposal&width=390');
     await page.locator('[data-test=fixture]').selectOption('failed');
     await e(page.locator('[data-test=reason]')).toHaveValue('failed');
@@ -1402,6 +1775,17 @@ async function walkOwner(local, tutorial, paths, report) {
     checks.push('Board G01–G10, EN proposal and G03 failure; four Tutorial OS/locale tracks and two separate Character routes');
     await open('#article-en',origin+'/en/docs/reading/?platform=windows');
     assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight,scrollY]),[390,844,0]);
+    if(q20){
+      const back=page.locator('#reading-back');
+      await page.keyboard.press('End');
+      await e(page.locator('.action-bar.docked')).toHaveCount(1);
+      await e(page.locator('#footer-language')).toBeInViewport({ratio:.99});
+      await e(back).toHaveAccessibleName(en['phase.articleBackToHelp']);
+      await e(back).toHaveAttribute('href','/en/docs/?platform=windows');
+      await back.press('Enter');
+      await e(page).toHaveURL(origin+'/en/docs/?platform=windows');
+      checks.push('Fresh noopener article at native End opens localized Help with preserved Windows choice');
+    }
     await returnToChecklist();
     await e(portal.locator('#article-en')).toBeFocused();
     await portal.locator('#jump-send').press('Enter');
@@ -1422,21 +1806,31 @@ async function walkOwner(local, tutorial, paths, report) {
     await e(pending.locator('li[data-pending-score=unscored]').first()).toBeVisible();
     assert(await portal.locator('#open-title').evaluate(el=>!!(el.compareDocumentPosition(
       document.querySelector('#outcomes-title'))&Node.DOCUMENT_POSITION_FOLLOWING)));
-    checks.push('Keyboard opens collapsed evidence groups and 11 Vietnamese reasons; evidence tabs close to unchanged checklist focus, scroll and disclosures; native feedback jump, no form');
+    if(q20){
+      const evidenceRows=portal.locator('[data-disposition]');
+      for(const text of await evidenceRows.allTextContents())assert(text.includes('Lưu trữ trước Q20'));
+    }
+    checks.push('Keyboard opens collapsed evidence groups and 11 '+(q20?'archived ':'')+'Vietnamese reasons; evidence tabs close to unchanged checklist focus, scroll and disclosures; native feedback jump, no form');
     assert.deepEqual(errors,[],'Local walkthrough had disallowed requests, script errors or downloads');
     return checks;
   } finally { await browser.close(); }
 }
 
-async function ownerMain(keepOpen) {
-  const verified=await inspectOwnerBuild();
+async function ownerMain(keepOpen, site = ownerSite) {
+  const q20=site===q20OwnerSite;
+  const verified=await (q20?inspectQ20OwnerBuild():inspectOwnerBuild());
+  const sourceCopy=q20?(await import('./q20-owner-copy.mjs')).ownerQ20Copy:source=>source;
+  assert.equal(typeof sourceCopy,'function');
   const {startStudy}=await import('../tutorial/check.mjs');
   const tutorial=await startStudy();
   try {
-    const local=await listen({tutorial:reviewOrigin(tutorial.origin),report:verified.report,keepOpen});
+    const local=await listen({tutorial:reviewOrigin(tutorial.origin),report:verified.report,keepOpen,site,sourceCopy});
     try {
-      const checks=await walkOwner(local,tutorial.origin,verified.paths,verified.report);
-      console.log('OWNER PASS '+JSON.stringify({revision:ownerSite.revision,distHash:verified.cohort.distHash,
+      const checks=await walkOwner(local,tutorial.origin,verified.paths,verified.report,site);
+      if(q20)console.log('OWNER Q20 PASS '+JSON.stringify({revision:site.revision,sourceHash:site.sourceHash,
+        distHash:site.distHash,qaHash:site.qaHash,matchedFiles:verified.paths.size,checks,archivedOutcomes:ownerSite.revision,
+        open:['owner decisions for remaining surfaces','independent missing scores','physical devices','rights','release','host']}));
+      else console.log('OWNER PASS '+JSON.stringify({revision:site.revision,distHash:verified.cohort.distHash,
         signature:verified.cohort.signature,matchedFiles:verified.paths.size,checks,
         open:['N20','owner visual and content decisions','independent open scores','physical devices','rights','release','host']}));
       if(keepOpen){
@@ -1460,10 +1854,10 @@ async function ownerMain(keepOpen) {
 }
 
 const args = process.argv.slice(2).join(' ');
-if (process.argv[2] === '--owner') {
+if (['--owner','--owner-q20'].includes(process.argv[2])) {
   assert(process.argv.length===3 || (process.argv.length===4 && process.argv[3]==='--keep-open'),
-    'Use --owner [--keep-open] with the frozen local preview');
-  await ownerMain(process.argv.length===4);
+    'Use --owner [--keep-open] or --owner-q20 [--keep-open] with its frozen local preview');
+  await ownerMain(process.argv.length===4,process.argv[2]==='--owner-q20'?q20OwnerSite:ownerSite);
 } else if (/^--interrupt-probe ALL-\d+-\d+$/.test(args) && process.send) {
   const attempt = join(output,args.split(' ')[1],'interrupted','partial.json');
   await writeFile(attempt,JSON.stringify({state:'capture incomplete'}),{flag:'wx'});

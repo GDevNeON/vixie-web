@@ -32,6 +32,7 @@ export const copy = {
   en: {
     notice: 'Android · Simulated example', restart: 'Restart', app: 'Simulated VixieAI app',
     returnToStoryboard: 'Back to storyboard',
+    referenceOnly: 'Reference only',
     limit: 'Sample items and values only. Nothing changes on your device.',
     library: 'Select Sea Glass in Library.',
     libraryText: 'Tap the wallpaper, not the heart. Clover opens a separate Companion example.',
@@ -51,6 +52,7 @@ export const copy = {
   vi: {
     notice: 'Android · Ví dụ mô phỏng', restart: 'Xem lại', app: 'Mô phỏng ứng dụng VixieAI',
     returnToStoryboard: 'Quay lại bảng phân cảnh',
+    referenceOnly: 'Chỉ để minh họa',
     limit: 'Vật phẩm và số liệu chỉ để minh họa. Thiết bị của bạn không thay đổi.',
     library: 'Chọn Sea Glass trong Library.',
     libraryText: 'Chạm vào hình nền, không chạm vào trái tim. Clover mở ví dụ riêng về Companion.',

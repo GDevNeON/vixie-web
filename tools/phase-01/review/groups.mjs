@@ -57,7 +57,7 @@ const words = {
   center:['Center','Giữa'],
   left:['Left','Trái'],
   right:['Right','Phải'],
-  editorNote:['Edits change this still only. They do not load a model or change your wallpaper.','Thay đổi chỉ áp dụng cho ảnh tĩnh này. Không tải mô hình hoặc đổi hình nền của máy.'],
+  editorNote:['Edits affect this still only. The note lasts for this visit. Nothing changes your wallpaper.','Chỉ ảnh tĩnh này thay đổi. Ghi chú chỉ giữ trong lượt xem này. Hình nền của máy không đổi.'],
   exit:['Leave the preview','Rời bản xem trước'],
   resume:['Resume this example','Tiếp tục ví dụ'],
   transferLong:['Version, signing status, release channel and download size are all unconfirmed for this device. You can still open the setup guide.','Chưa xác nhận phiên bản, chữ ký, kênh phát hành và dung lượng bản tải cho thiết bị này. Bạn vẫn có thể mở hướng dẫn thiết lập.'],
@@ -94,7 +94,8 @@ const words = {
   windowsExtra2:['If signing or release availability is not confirmed, stop at the status page rather than downloading a different package.','Nếu chưa xác nhận chữ ký hoặc tình trạng phát hành, hãy dừng ở trang trạng thái thay vì tải gói khác.'],
   windowsExtra3:['The public Windows setup steps remain unconfirmed. Read Help before altering device settings.','Các bước thiết lập Windows công khai chưa được xác nhận. Đọc Trợ giúp trước khi đổi cài đặt thiết bị.'],
   localCaption:['Local framing note','Ghi chú khung hình nội bộ'],
-  editorLong:['Use preview zoom to inspect the hand, face and app row before reducing detail. This framing does not download a model or affect the wallpaper.','Dùng thu phóng để kiểm tra bàn tay, khuôn mặt và hàng ứng dụng trước khi giảm chi tiết. Khung xem này không tải mô hình hoặc thay đổi hình nền.'],
+  resetFraming:['Reset crop and note','Đặt lại khung và ghi chú'],
+  editorLong:['Zoom in to inspect the hand, face and app row. The note lasts for this visit. This preview does not load a model or change your wallpaper.','Thu phóng để xem bàn tay, khuôn mặt và hàng ứng dụng. Ghi chú chỉ giữ trong lượt xem này. Bản xem không tải mô hình hay đổi hình nền.'],
   sampleRelease:['Fixture release','Bản phát hành minh họa'], returnStep:['Return to this step','Quay lại bước này'],
   sheet:['Navigation and language','Điều hướng và ngôn ngữ'],
   related:['Guides, release status and support','Hướng dẫn, tình trạng bản tải và hỗ trợ'],
@@ -116,8 +117,11 @@ const words = {
   help:['Help and recovery','Trợ giúp và khôi phục'],
   status:['Status details','Chi tiết tình trạng'],
   low:['No version, file size or transfer has been confirmed.','Chưa xác nhận phiên bản, dung lượng hoặc lượt tải.'],
-  hold:['Pause this example','Tạm dừng ví dụ'], share:['Share link and phone handoff','Liên kết chia sẻ và chuyển sang điện thoại'],
-  qr:['Private loopback link. A scannable QR would not open on another device.','Liên kết nội bộ chỉ dùng được trên máy này. Mã QR không mở được trên thiết bị khác.'],
+  hold:['Pause this example','Tạm dừng ví dụ'], share:['Local preview link','Liên kết xem nội bộ'],
+  shareScope:['Opens only on this computer. The link keeps the language and device, not the paused state. It does not transfer to another device or start an installer.','Chỉ mở trên máy này. Liên kết giữ ngôn ngữ và thiết bị, không giữ trạng thái tạm dừng. Không chuyển sang thiết bị khác hay mở trình cài đặt.'],
+  shareOpen:['Open local preview in a new tab','Mở bản xem nội bộ trong tab mới'],
+  setupAndroid:['Open the Android setup guide','Mở hướng dẫn thiết lập Android'],
+  setupWindows:['See Windows pre-installation checks','Xem kiểm tra trước khi cài Windows'],
   latest:['Example updates','Bản cập nhật minh họa'],
   filter:['Filter by device','Lọc theo thiết bị'], clear:['Clear filter','Xóa bộ lọc'], all:['All devices','Mọi thiết bị'],
   clearSearch:['Clear search','Xóa từ tìm kiếm'],
@@ -224,9 +228,10 @@ export function mountGroup(group, kind, width, settings, deps) {
     const version = note(label('transfer'),label(app.mode==='long'?'transferLong':'low'));
     const devices=node('dl',{class:'fixture-device-status'});
     const line=device=>paused.has(device)?label('paused'):app.mode==='minimum'?label('closed'):t('pending',device);
-    const share = note(label('share'),label('qr'));
-    const address = node('input',{readonly:'','aria-label':label('share')});
-    const help = link(t('setupLink'),go('G07'));
+    const share = note(label('share'),label('shareScope'));
+    const address = node('input',{readonly:'','aria-label':label('share'),'data-test':'share-address'});
+    const openPreview = link(label('shareOpen'),'#',{'data-test':'share-open',target:'_blank',rel:'noopener noreferrer'});
+    const help = link(label(side()==='windows'?'setupWindows':'setupAndroid'),go('G07'));
     const pause = button('',()=>{const device=side();if(paused.has(device))paused.delete(device);else paused.add(device);paint();},
       {'data-test':'pause'});
     const selector = choices(t('platform'),[['android','Android'],['windows','Windows']],side(),value=>{app.os=value;paint();},'primary');
@@ -237,12 +242,13 @@ export function mountGroup(group, kind, width, settings, deps) {
       pause.setAttribute('aria-pressed',String(on));
       os.textContent=name(device)+' · '+line(device);
       devices.replaceChildren(...['android','windows'].flatMap(item=>[node('dt',{},name(item)),node('dd',{'data-device-status':item},line(item))]));
-      address.value = location.origin + go('G05') + '#' + device;
-      help.href = go('G07') + '#' + device;
-      help.textContent=device==='windows'?label('windowsGuide'):t('setupLink');
+      address.value = location.origin + go('G05') + '&locale=' + settings.locale + '#' + device;
+      openPreview.href = address.value;
+      help.href = go('G07') + '&locale=' + settings.locale + '#' + device;
+      help.textContent=label(device==='windows'?'setupWindows':'setupAndroid');
     }
     address.addEventListener('focus',()=>address.select());
-    share.append(address);
+    share.append(address,openPreview);
     paint();
     return [node('div',{class:'fixture-layout'},node('div',{},selector,os,node('div',{class:'fixture-actions'},pause,help)),
       node('div',{class:'fixture-sheet'},h(label('status')),devices,version,share))];
@@ -390,19 +396,28 @@ export function mountGroup(group, kind, width, settings, deps) {
       node('div',{class:'fixture-sheet'},app.mode==='long'?p(label('draftLong')):null,decline,result,link(t('download'),go('G05'))))];
   }
 
+  const defaultFraming = () => ({zoom:'100',position:'center',draft:'',committed:''});
+
   function demo() {
+    const saved = app.framing ??= defaultFraming();
     const result=state(app.mode==='failed'?label('model'):label('pausedScene'));
     const picture=shot(side(),'contact_before',t('beforeAlt'));
     const play=button(label('play'),()=>{result.textContent=label('model');},{'data-test':'primary'});
     const stop=button(label('stop'),()=>{result.textContent=label('stopped');play.focus();},{'data-test':'recover'});
-    const zoom=node('input',{type:'range',min:100,max:150,step:10,value:100,'data-test':'zoom'});
-    const zoomResult=node('output',{},'100%');
+    const zoom=node('input',{type:'range',min:100,max:150,step:10,value:saved.zoom,'data-test':'zoom'});
+    const zoomResult=node('output');
+    function paintCrop() {
+      picture.style.scale=saved.zoom==='100'?'':String(Number(saved.zoom)/100);
+      picture.style.transformOrigin=saved.position==='center'?'':saved.position+' center';
+      zoomResult.textContent=saved.zoom+'%';
+    }
     zoom.addEventListener('input',()=>{
-      picture.style.scale=String(Number(zoom.value)/100);
-      zoomResult.textContent=zoom.value+'%';
+      saved.zoom=zoom.value;
+      paintCrop();
     });
-    const framing=choices(label('framing'),[['center',label('center')],['left',label('left')],['right',label('right')]],'center',
-      value=>{picture.style.transformOrigin=value+' center';},'framing');
+    const framing=choices(label('framing'),[['center',label('center')],['left',label('left')],['right',label('right')]],saved.position,
+      value=>{saved.position=value;paintCrop();},'framing');
+    const position=framing.querySelector('select');
     const playback=node('div',{class:'demo-controls'},h(label('options')),result,
       node('div',{class:'fixture-actions'},play,stop,link(label('exit'),go('G08'))));
     const launch=node('div',{class:'launcher','aria-hidden':'true'},
@@ -411,19 +426,38 @@ export function mountGroup(group, kind, width, settings, deps) {
       node('div',{class:'still-surface','data-device':side()},picture,picture.tagName==='IMG'?launch:null));
     const caption=node('p',{id:'framing-note',hidden:''});
     const input=node('input',{type:'text',maxlength:32,'data-test':'caption',autocomplete:'off',spellcheck:'false'});
+    input.value=saved.draft;
+    input.addEventListener('input',()=>{saved.draft=input.value;});
+    function paintNote() {
+      caption.textContent=saved.committed;
+      caption.hidden=!saved.committed;
+    }
     input.addEventListener('keydown',event=>{
-      if(!['Escape','Enter'].includes(event.key))return;
+      if(event.isComposing||!['Escape','Enter'].includes(event.key))return;
       event.preventDefault();
       if(event.key==='Enter'){
-        caption.textContent=input.value.trim();
-        caption.hidden=!caption.textContent;
-      }else input.value=caption.textContent;
-      framing.querySelector('select').focus({preventScroll:true});
+        saved.draft=input.value;
+        saved.committed=saved.draft.trim();
+        paintNote();
+      }else input.value=saved.draft=saved.committed;
+      position.focus({preventScroll:true});
     });
+    app.resetFraming=()=>{
+      Object.assign(saved,defaultFraming());
+      zoom.value=saved.zoom;
+      position.value=saved.position;
+      input.value=saved.draft;
+      paintCrop();
+      paintNote();
+    };
+    const reset=button(label('resetFraming'),app.resetFraming,{'data-test':'framing-reset'});
+    paintCrop();
+    paintNote();
     stage.append(caption);
     const editor=node('div',{class:'fixture-sheet demo-editor'},h(label('editor')),
       node('label',{class:'field'},label('zoom'),node('span',{class:'zoom-control'},zoom,zoomResult)),framing,
       node('label',{class:'field'},label('localCaption'),input),
+      reset,
       p(app.mode==='long'?label('editorLong'):label('editorNote')),link(t('download'),go('G05')));
     return [node('div',{class:'fixture-layout demo'},playback,stage,editor)];
   }
@@ -639,6 +673,7 @@ export function mountGroup(group, kind, width, settings, deps) {
     env=state;
     app.mount();
   };
+  if (group==='G10'&&kind==='proposal') window.addEventListener('pagehide',()=>app.resetFraming?.());
   app.mount();
   return app;
 }

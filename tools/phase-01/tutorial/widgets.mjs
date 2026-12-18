@@ -211,6 +211,14 @@ export function mountStudy() {
   let note = '';
   let origin = wallpaper;
   const views = { library, detail, apply: applyPanel, companion };
+  // Only the interactive tracer gets editorial labels, never captured app chrome.
+  const references = [
+    ['library-refresh', '.toolbar > .refresh'],
+    ['detail-reset', '.subbar > span:last-child'],
+    ['detail-test-lab', ':is(.wide-actions,.mobile-actions) > .actions > span'],
+    ['companion-refresh', '.empty > span'],
+    ['apply-test-lab', '.apply > .tile.lab'],
+  ];
 
   function annotate() {
     const msg = copy[locale];
@@ -229,6 +237,21 @@ export function mountStudy() {
     get('source').textContent = sources[screen].split('#')[1] + ' · ' + buildRef.slice(0, 7);
     get('limit').textContent = msg.limit;
     app.setAttribute('aria-label', msg.app);
+    for (const [kind, selector] of references) {
+      for (const marker of app.querySelectorAll(selector)) {
+        const host = kind === 'apply-test-lab' ? marker.querySelector(':scope > div') : marker;
+        if (!host) continue;
+        marker.dataset.studyReference = kind;
+        let label = host.querySelector(':scope > [data-study-reference-label]');
+        if (!label) {
+          label = document.createElement('small');
+          label.setAttribute('data-study-reference-label', '');
+          host.append(label);
+        }
+        label.lang = locale;
+        label.textContent = msg.referenceOnly;
+      }
+    }
   }
 
   function placeActions() {

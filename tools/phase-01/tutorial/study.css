@@ -343,6 +343,65 @@ h1 { font-size: 2rem; line-height: 1.1; letter-spacing: -.035em; text-wrap: bala
 
 #app > div, .pilot-scene { container: widget / inline-size; }
 .source a { color: var(--blue); font-weight: 600; }
+#study-return {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 48px;
+  min-block-size: 48px;
+  max-inline-size: 100%;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+  text-underline-offset: .18em;
+}
+#study-return:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+@media (max-width: 600px) {
+  #study > .source { padding-block: 8px; gap: 6px; }
+  #study-return { flex: 0 0 100%; }
+}
+@media (forced-colors: active) {
+  #study-return:focus-visible { outline-color: Highlight; }
+}
+
+/* Tracer annotations are outside the captured player and never a hit target. */
+#study #app [data-study-reference] { cursor: default; }
+#study #app [data-study-reference]:not([data-study-reference="apply-test-lab"]) {
+  color: var(--soft);
+  background: none;
+  border: 0;
+  box-shadow: none;
+  font-weight: 400;
+}
+#study #app [data-study-reference-label] {
+  display: block;
+  color: var(--muted);
+  margin-block-start: 2px;
+  font: 400 .86rem/1.25 var(--sans);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+#study #app :is([data-study-reference="library-refresh"],[data-study-reference="detail-reset"]) {
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0;
+}
+#study #app [data-study-reference="detail-test-lab"] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+#study #app [data-study-reference="companion-refresh"] {
+  display: block;
+  margin: 14px 0 0;
+  padding: 0;
+}
+#study #app [data-study-reference="apply-test-lab"] { background: transparent; }
+#study #app [data-study-reference="apply-test-lab"] > span {
+  color: var(--soft);
+  background: transparent;
+}
+
 .windows-engine { background: var(--surface); padding: 16px; display: grid; gap: 12px; }
 .engine-summary { display: flex; gap: 12px; align-items: center; }
 .engine-summary > span { display: grid; place-items: center; width: 40px; height: 40px; background: var(--ink); color: var(--paper); }

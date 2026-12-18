@@ -418,6 +418,123 @@ async function checkLibrary(page, origin) {
   assert.ok(await page.evaluate(() => [...document.fonts].some(font => font.status === 'loaded')));
 }
 
+const passiveControl = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable], ' +
+  '[data-target], [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], ' +
+  '[role=slider], [role=spinbutton], [role=combobox], [role=textbox], [role=tab], [role^=menuitem]';
+
+async function tracerState(page) {
+  return page.evaluate(() => {
+    const app = document.querySelector('#app');
+    return {
+      url:location.href, screen:app.dataset.screen, branch:app.dataset.branch,
+      items:[...app.querySelectorAll('[data-item]')].map(el => el.dataset.item),
+      targets:[...app.querySelectorAll('button[data-target]')].map(el => [el.dataset.target,el.disabled]),
+      cue:document.querySelector('#cue').textContent,
+      caption:document.querySelector('#caption').textContent,
+    };
+  });
+}
+
+async function checkReferenceCues(page, origin) {
+  const cases = {
+    'library-refresh':['Refresh',''],
+    'detail-test-lab':['Test Lab',''],
+    'detail-reset':['Reset',''],
+    'apply-test-lab':['OPEN TEST LAB',' > div'],
+    'companion-refresh':['Refresh',''],
+  };
+  const probe = async (locale, width, ids) => {
+    const app = page.locator('#study #app');
+    const expected = await tracerState(page);
+    const stamp = [width,locale,expected.screen].join(' ');
+    const labelText = locale === 'en' ? 'Reference only' : 'Chỉ để minh họa';
+    assert.equal(await app.evaluate(node => document.activeElement === node),true,stamp+' starts at tracer focus');
+    const controls = await app.locator('button[data-target]:visible:enabled').all();
+    for (const control of controls) {
+      const targetId = await control.getAttribute('data-target');
+      if (width === 390 && expected.screen === 'detail' && targetId === 'open-apply') {
+        const rail = app.locator('.detail > .workspace > div.tabs.mono');
+        await page.keyboard.press('Tab');
+        assert.ok(await rail.evaluate(node =>
+          document.activeElement === node && !node.hasAttribute('tabindex') &&
+          node.scrollWidth > node.clientWidth && ['auto','scroll'].includes(getComputedStyle(node).overflowX) &&
+          !node.closest('[data-study-reference]') && !node.querySelector('[data-study-reference]')),
+        stamp+' Tab reaches the genuine scrollable detail tab-label rail before Apply');
+      }
+      await page.keyboard.press('Tab');
+      assert.ok(await control.evaluate(node => document.activeElement === node),
+        stamp+' Tab follows the real control sequence: '+targetId);
+    }
+    await page.keyboard.press('Tab');
+    assert.ok(await page.locator('#study-return').evaluate(node => document.activeElement === node),stamp+' no extra focus stop');
+    assert.deepEqual(await tracerState(page),expected,stamp+' Tab does not change the simulated screen');
+    for (const id of ids) {
+      const [legacy,wrap] = cases[id];
+      const cueSelector = '[data-study-reference="' + id + '"]';
+      const cue = app.locator(cueSelector);
+      const label = app.locator(cueSelector + wrap + ' > small[data-study-reference-label]');
+      assert.equal(await cue.count(),1,stamp+' '+id);
+      assert.equal(await label.count(),1,stamp+' '+id+' label');
+      assert.equal(await label.getAttribute('lang'),locale);
+      assert.equal((await label.textContent()).trim(),labelText);
+      assert.ok((await cue.innerText()).includes(legacy),stamp+' preserves Flutter reference text');
+      assert.ok(await label.isVisible(),stamp+' label is not tooltip-only');
+      const ax = (await cue.ariaSnapshot()).toLocaleLowerCase(locale);
+      assert.ok(ax.includes(labelText.toLocaleLowerCase(locale)),stamp+' disclosure remains in the accessibility tree');
+      assert.doesNotMatch(ax,/(?:^|\n)\s*-\s*(?:button|link|checkbox|radio|switch|slider|spinbutton|combobox|textbox|tab|menuitem)\b/u);
+      assert.ok(await cue.evaluate((el, controls) =>
+        !el.matches(controls + ', [title]') && !el.querySelector(controls + ', [title]') &&
+        !el.closest('button, a[href],[contenteditable]') && getComputedStyle(el).cursor === 'default' &&
+        getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(el).backgroundImage === 'none' && getComputedStyle(el).boxShadow === 'none',passiveControl),
+      stamp+' '+id+' is passive markup and paint');
+      await label.scrollIntoViewIfNeeded();
+      const point = await label.evaluate((el,controls) => {
+        for (let node = el; node; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (Number(style.opacity) === 0 || style.visibility !== 'visible') return null;
+        }
+        const cue = el.closest('[data-study-reference]');
+        const box = el.getBoundingClientRect();
+        const x = box.left + box.width / 2, y = box.top + box.height / 2;
+        const hit = document.elementFromPoint(x,y);
+        return box.width > 0 && box.height > 0 && hit && cue.parentElement.contains(hit) && !hit.closest(controls)
+          ? {x,y} : null;
+      },passiveControl.replace(', [tabindex]',''));
+      assert.ok(point,stamp+' '+id+' physically visible; no action underneath');
+      await page.mouse.move(point.x,point.y);
+      await page.mouse.down();
+      try {
+        assert.deepEqual(await tracerState(page),expected,stamp+' '+id+' mouse hold has no effect');
+      } finally {
+        await page.mouse.up();
+      }
+      assert.deepEqual(await tracerState(page),expected,stamp+' '+id+' click has no effect');
+      if (width === 390) {
+        await page.touchscreen.tap(point.x,point.y);
+        assert.deepEqual(await tracerState(page),expected,stamp+' '+id+' touch has no effect');
+      }
+      assert.ok(await cue.evaluate(el => !el.contains(document.activeElement)),stamp+' '+id+' cannot take focus');
+    }
+  };
+  for (const width of [390,1440]) for (const locale of ['en','vi']) {
+    await page.setViewportSize({width,height:844});
+    const url = origin + '/?lang=' + locale + '&from=android';
+    await page.goto(url);
+    await page.locator('#restart').press('Enter');
+    if (width === 1440) await probe(locale,width,['library-refresh']);
+    await page.locator('[data-target="select-wallpaper"]').press('Enter');
+    await probe(locale,width,['detail-test-lab','detail-reset']);
+    await page.locator('[data-target="open-apply"]').press('Enter');
+    await probe(locale,width,['apply-test-lab']);
+    await page.goto(url + '#character');
+    await page.locator('#app[data-branch="character"][data-screen="library"]').waitFor();
+    await page.locator('[data-target="select-character"]').press('Enter');
+    await probe(locale,width,['companion-refresh']);
+  }
+  console.log('PASS visible EN/VI reference-only labels, no pointer, touch, or keyboard activation.');
+}
+
 async function checkPilot(context, origin) {
   const page = await context.newPage();
   for (const platform of ['android','windows']) for (const locale of ['vi','en']) {
@@ -499,6 +616,7 @@ async function checkPilot(context, origin) {
       assert.ok(y+height <= bar.y && title.y >= clip.y, 'Windows title and engine must both clear the crop');
     }
     assert.equal(await page.locator('#capture').getAttribute('inert'),'');
+    assert.equal(await page.locator('#capture :is([data-study-reference],[data-study-reference-label])').count(),0);
     assert.ok(await page.evaluate(() => [-1,465,203.5,'203'].every(frame => {
       try { window.tutorial.seek(frame); return false; } catch (error) { return error instanceof RangeError; }
     })));
@@ -747,10 +865,42 @@ async function checkPlayerControlLayout(page,origin) {
   console.log('PASS 320/390 player controls in EN/VI: elapsed time, precise seek, stable placement and focus handoffs.');
 }
 
+async function nativeLinkFootprint(link, href, tag, fullRow = false) {
+  await link.scrollIntoViewIfNeeded();
+  const actual = await link.evaluate(a => {
+    const {left,right,top,bottom,width,height} = a.getBoundingClientRect();
+    const row = a.parentElement;
+    const rowBox = row.getBoundingClientRect();
+    const style = getComputedStyle(row);
+    const contentLeft = rowBox.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    const contentRight = rowBox.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    const x = (left+right)/2, y = (top+bottom)/2;
+    const points = [[x,y],[left+3,y],[right-3,y],[x,top+3],[x,bottom-3]];
+    return {
+      tag:a.tagName, href:a.getAttribute('href'), role:a.getAttribute('role'), width,height,
+      left,right,contentLeft,contentRight,
+      hits:points.map(([x,y]) => document.elementFromPoint(x,y)?.closest('a') === a),
+      offText:{x:right-3,y},
+    };
+  });
+  assert.equal(actual.tag,'A',tag+' native anchor');
+  assert.equal(actual.role,null,tag+' native link semantics');
+  assert.equal(actual.href,href,tag+' exact destination');
+  assert.ok(actual.width >= 48 && actual.height >= 48,tag+' 48px target: '+JSON.stringify(actual));
+  assert.deepEqual(actual.hits,[true,true,true,true,true],tag+' center and edges expose the actual link');
+  if (fullRow) {
+    assert.ok(Math.abs(actual.left-actual.contentLeft) <= 1 && Math.abs(actual.right-actual.contentRight) <= 1,
+      tag+' compact link reaches both footer content edges: '+JSON.stringify(actual));
+  }
+  return actual.offText;
+}
+
 async function checkReciprocalLinks(page,origin) {
-  for (const [platform,locale,character] of [
-    ['android','en',false], ['android','vi',true], ['windows','vi',false], ['windows','en',true],
+  for (const [platform,locale,character,width,viaTouch] of [
+    ['android','en',false,320,true], ['android','vi',true,390,false],
+    ['windows','vi',false,390,true], ['windows','en',true,320,false],
   ]) {
+    await page.setViewportSize({width,height:844});
     const pilotURL = '/?player&platform=' + platform + '&lang=';
     const tracerURL = lang => '/?lang=' + lang + '&from=' + platform + (character ? '#character' : '');
     const otherLocale = locale === 'vi' ? 'en' : 'vi';
@@ -774,7 +924,19 @@ async function checkReciprocalLinks(page,origin) {
     await page.waitForURL(origin + tracerURL(otherLocale));
     assert.equal(await page.locator('html').getAttribute('lang'),otherLocale);
     assert.equal(await back.textContent(),copy[otherLocale].returnToStoryboard);
-    await back.press('Enter');
+    const tag = [platform,otherLocale,width,character?'Companion':'Wallpaper'].join(' ');
+    const edge = await nativeLinkFootprint(back,pilotURL+otherLocale,tag,true);
+    if (viaTouch) {
+      await page.touchscreen.tap(edge.x,edge.y);
+    } else {
+      for (let i = 0; i < 12 && !await back.evaluate(a => document.activeElement === a); i++) {
+        await page.keyboard.press('Tab');
+      }
+      assert.ok(await back.evaluate(a =>
+        document.activeElement === a && a.matches(':focus-visible') && getComputedStyle(a).outlineStyle !== 'none' &&
+        parseFloat(getComputedStyle(a).outlineWidth) >= 2),tag+' trusted Tab keeps visible focus');
+      await page.keyboard.press('Enter');
+    }
     await page.waitForURL(origin + pilotURL + otherLocale);
     await page.evaluate(() => window.tutorial.ready);
     assert.equal(await page.locator('#capture').getAttribute('data-platform'),platform);
@@ -904,7 +1066,9 @@ export async function checkNoScript(browser,origin) {
     await native('en');
     assert.ok(await companion.isVisible());
     assert.match(await companion.innerText(),/without passing a character ID/);
-    await staticView.getByRole('link',{name:copy.en.returnToStoryboard,exact:true}).press('Enter');
+    const back = staticView.getByRole('link',{name:copy.en.returnToStoryboard,exact:true});
+    await nativeLinkFootprint(back,'/?player&platform=windows&lang=en','script-off Windows EN');
+    await back.press('Enter');
     await page.waitForURL(origin + '/?player&platform=windows&lang=en');
     await native('en');
     await storyboard('windows','en');
@@ -947,6 +1111,7 @@ export async function verifyLibrary({all = false} = {}) {
     page.on('pageerror', e => errors.push(e.message));
     page.on('response', response => { if (!response.ok()) errors.push(response.status() + ': ' + response.url()); });
     await checkLibrary(page, server.origin);
+    await checkReferenceCues(page,server.origin);
     if (all) {
       await page.close();
       context.on('page', page => page.on('pageerror', e => errors.push(e.message)));
