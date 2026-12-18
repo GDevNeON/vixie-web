@@ -55,7 +55,7 @@
   padding-inline:0;
 }
 .release-page .scene .fallback-actions a { margin-top:0; }
-.release-page:has(.download :focus-visible) .art { outline-color:var(--color-accent-text); }
+.release-page:has(.download :focus-visible) figcaption { color:var(--color-accent-text); }
 
 .release-copy .release-note { margin-top:var(--space-6); }
 .release-copy .release-note h2 {
@@ -69,16 +69,9 @@
   padding-block-start:var(--space-2);
   transition:border-color var(--dur-hover) var(--ease);
 }
-.release-note:is(:focus-within,:target) [data-news],
-.release-note h2:target + [data-news],
-.waiting-reason:focus-within { border-color:var(--color-accent-text); }
+.release-note:target [data-news],
+.release-note h2:target + [data-news] { border-color:var(--color-accent-text); }
 .release-note > h2[tabindex] { scroll-margin-block:var(--space-2); }
-.release-note > h2:focus-visible {
-  outline:2px solid var(--color-focus-ring);
-  outline-offset:var(--space-1);
-}
-.release-note .secondary:focus-visible,
-.waiting-reason .secondary:focus-visible { text-decoration-thickness:2px; }
 .release-actions {
   display:flex;
   flex-wrap:wrap;
@@ -138,7 +131,6 @@ html:not(.js) .release-page .download label {
   pointer-events:none;
 }
 html:not(.js) .release-page .download :is(.choice-name,.glyph) { color:inherit; }
-html:not(.js) .release-page .download .hint { text-decoration:none; }
 
 /* A19: anchor recovery copy and leave the native exits in reading order. */
 .error-recovery .error-reason {
@@ -161,7 +153,6 @@ html:not(.js) .release-page .download .hint { text-decoration:none; }
   justify-content:flex-start;
   scroll-margin-block:var(--space-2);
 }
-.error-recovery .release-actions a.secondary:focus-visible { text-decoration-thickness:2px; }
 
 @media (max-width:760px) {
   /* Lend only the trailing gutter to the long VI title. Keep room for

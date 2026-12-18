@@ -101,7 +101,6 @@
 .playback [data-item-name], .playback [data-size] { min-inline-size:0; }
 .playback [data-size] { transition:color var(--dur-hover) var(--ease); }
 .playback:focus-within [data-size] { color:var(--color-text); }
-.playback .secondary:focus-visible { text-decoration-thickness:2px; }
 .playback [data-symbol] { display:none; }
 .playback:is([data-state="idle"],[data-state="stopped"]) [data-symbol="image-down"],
 .playback:is([data-state="requesting"],[data-state="receiving"],[data-state="decoding"],[data-state="playing"]) [data-symbol="square"],

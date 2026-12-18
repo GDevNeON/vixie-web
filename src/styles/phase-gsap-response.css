@@ -1,0 +1,33 @@
+/* Constrain the editorial film to its dedicated aperture at every width. */
+[data-response-film-window] > .phase-gsap-response[data-cinema-response-form="standalone"] {
+  position:absolute;
+  inset:0;
+  z-index:1;
+  overflow:hidden;
+  overflow:clip;
+  pointer-events:none;
+  user-select:none;
+}
+[data-response-film-window] > .phase-gsap-response[data-cinema-response-form="standalone"] > canvas[data-cinema-response-shot] {
+  display:block;
+  position:absolute;
+  max-inline-size:none;
+  opacity:0;
+  will-change:clip-path,opacity;
+}
+[data-response-film-window] > canvas[data-response-film-still="awake"] {
+  display:block;
+  position:absolute;
+  max-inline-size:none;
+  opacity:1;
+  pointer-events:none;
+}
+:root[data-motion=reduce] .phase-gsap-response,
+:root[data-owner-motion-quiet] .phase-gsap-response,
+:root[data-owner-motion-quiet] [data-response-film-still] { display:none; }
+@media (prefers-reduced-motion:reduce) {
+  .phase-gsap-response { display:none; }
+}
+@media (forced-colors:active) {
+  .phase-gsap-response,[data-response-film-still] { display:none; }
+}

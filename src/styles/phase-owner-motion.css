@@ -1,12 +1,5 @@
 /* A04/A06: each shell link names and focuses itself. Icon movements never
    affect the name, target rectangle, dock inset, or native sheet trap. */
-:is(.mast .nav-links a,.sheet-task-list a,#footer-language) {
-  text-underline-offset:.24em;
-}
-:is(.mast .nav-links a,.sheet-task-list a,#footer-language):is(:focus-visible,:active) {
-  text-decoration-line:underline;
-  text-decoration-thickness:2px;
-}
 :is(#sheet-close,#sheet-language,#actions-language,#actions-menu,#mast-language,#mast-menu,#footer-language)
   :where(.glyph) {
   transition:transform var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease);
@@ -44,10 +37,7 @@
 /* A05: reversible press detent distinct from the measured dock movement. */
 :is(.action-bar > a.primary,#sheet-download,[data-closing-download]) {
   transition:background-color var(--dur-instant) var(--ease),
-    color var(--dur-instant) var(--ease),box-shadow var(--dur-instant) var(--ease);
-}
-:is(.action-bar > a.primary,#sheet-download,[data-closing-download]):active {
-  box-shadow:inset 0 0 0 1px currentColor;
+    color var(--dur-instant) var(--ease);
 }
 
 /* A07/A09: selection confirmation belongs to the actual control and each
@@ -88,13 +78,11 @@
 /* A13/A16/A17: different surfaces, not repeated section entrances.
    Feedback follows the displayed frame and an actual reading checkpoint. */
 #companion_response .caption {
-  outline:1px solid transparent;
-  outline-offset:var(--space-2);
-  transition:outline-color var(--dur-hover) var(--ease);
+  transition:color var(--dur-hover) var(--ease);
 }
 #companion_response .moment:has(.reaction:not([hidden])) .caption,
 #companion_response .moment:focus-within .caption {
-  outline-color:var(--color-accent-text);
+  color:var(--color-accent-text);
 }
 #device_comparison .comparison {
   transition:border-color var(--dur-mid) var(--ease);

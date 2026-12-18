@@ -113,8 +113,18 @@ test('V8: forced colors at 320px and 200% preserve keyboard exits, dock focus an
   await expect(dialog.locator('#sheet-close')).toBeFocused();
   const selected = dialog.locator('.appearance label:has(input[name=theme]:checked)');
   await expect(selected.locator('input')).toBeChecked();
-  await expect(selected).toHaveCSS('border-block-end-style', 'solid');
-  await expect(selected).toHaveCSS('border-block-end-width', '2px');
+  const unselected = dialog.locator('.appearance label:has(input[name=theme]:not(:checked))').first();
+  const check = (label: typeof selected) => label.evaluate(el => {
+    const style = getComputedStyle(el, '::after');
+    const matrix = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+    return style.content !== 'none' && style.content !== 'normal' &&
+      parseFloat(style.width) > 0 && parseFloat(style.height) > 0 &&
+      style.borderRightStyle === 'solid' && style.borderBottomStyle === 'solid' &&
+      parseFloat(style.borderRightWidth) >= 2 && parseFloat(style.borderBottomWidth) >= 2 &&
+      Math.abs(matrix.m12) >= .4 && Math.hypot(matrix.m11, matrix.m12) >= .8;
+  });
+  await expect.poll(() => check(selected)).toBe(true);
+  await expect.poll(() => check(unselected)).toBe(false);
   await page.keyboard.press('Shift+Tab');
   const language = dialog.getByRole('link', { name: 'English', exact: true });
   await expect(language).toBeFocused();

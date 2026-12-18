@@ -83,6 +83,21 @@
 }
 .hero-wallpaper .opening[data-picture=android] img.wallpaper { object-position:37% 49%; }
 .hero-wallpaper .opening[data-picture=windows] img.wallpaper { object-position:76% 50%; }
+/* The already decoded response is a single decorative paint layer. Keep the
+   primary Scene image, its own request, and the launcher in their places. */
+.hero-wallpaper figure[data-opening-pose=awake] > .art > img[data-cinema-retained=awake] {
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  inline-size:100%;
+  block-size:100%;
+  object-fit:cover;
+  pointer-events:none;
+}
+:root:is([data-motion=reduce],[data-owner-motion-quiet]) .hero-wallpaper img[data-cinema-retained=awake] { display:none; }
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  .hero-wallpaper img[data-cinema-retained=awake] { display:none; }
+}
 
 /* Keep existing finite paper-cut hooks as small exposure-edge marks. */
 .hero-wallpaper .opening .art::before,
@@ -96,9 +111,12 @@
   top:var(--space-4);
   right:var(--space-gutter);
 }
+/* Keep the finishing mark beside the photograph, not below its caption. */
 .hero-wallpaper .opening .art::after {
   bottom:var(--space-4);
-  left:var(--space-gutter);
+  left:calc(var(--space-gutter) / 2);
+  width:1px;
+  height:var(--space-4);
 }
 .hero-wallpaper .opening .cmyk {
   top:var(--space-4);
@@ -238,11 +256,8 @@
   margin:var(--space-2) auto 0;
   border-color:var(--color-control-border);
 }
-.hero-wallpaper .opening:focus-within figcaption { text-decoration:underline dotted; }
 #wallpaper_intro.hero-wallpaper:focus-within .opening figcaption {
   color:var(--wallpaper-type);
-  text-decoration:underline dotted;
-  text-underline-offset:var(--space-1);
 }
 
 /* Keep the desktop contact point clear. Keep the caption edge fixed across OS swaps. */

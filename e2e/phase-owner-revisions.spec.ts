@@ -202,6 +202,31 @@ for (const profile of [
 ] as const) {
   test('Owner native End interrupts a live wheel and reaches the full footer at ' + profile.width, async ({ page }, info) => {
     const { width, height, lang, os, delta } = profile;
+    let trustedEnd: Promise<void> | undefined;
+    if (width === 320) {
+      await page.exposeBinding('__ownerWheelEndWhenEligible', () => {
+        trustedEnd ??= page.keyboard.press('End');
+        return trustedEnd;
+      });
+      await page.addInitScript(delta => {
+        let armed = true;
+        window.addEventListener('wheel', event => {
+          if (!armed || !event.isTrusted || event.deltaY !== delta) return;
+          armed = false;
+          let frames = 0;
+          function admit() {
+            if (scrollY > 0 && document.documentElement.dataset.phaseWheel === 'active' &&
+                !document.querySelector('#wallpaper_intro .action-bar.docked')) {
+              const send = Reflect.get(window, '__ownerWheelEndWhenEligible') as () => Promise<void>;
+              void send();
+              return;
+            }
+            if (++frames < 120) requestAnimationFrame(admit);
+          }
+          requestAnimationFrame(admit);
+        }, { capture: true, passive: true });
+      }, delta);
+    }
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await open(page, '/' + lang + '/?platform=' + os);
@@ -229,10 +254,15 @@ for (const profile of [
     expect(start).toMatchObject({ y: 0, wheel: '', docked: false });
     try {
       await page.mouse.wheel(0, delta);
-      await expect.poll(() => page.evaluate(() => scrollY > 0 &&
-        document.documentElement.dataset.phaseWheel === 'active' &&
-        !document.querySelector('#wallpaper_intro .action-bar.docked'))).toBe(true);
-      await page.keyboard.press('End');
+      if (width === 320) {
+        await expect.poll(() => !!trustedEnd, { message: 'actual wheel paint advanced while Lenis is active and undocked' }).toBe(true);
+        await trustedEnd;
+      } else {
+        await expect.poll(() => page.evaluate(() => scrollY > 0 &&
+          document.documentElement.dataset.phaseWheel === 'active' &&
+          !document.querySelector('#wallpaper_intro .action-bar.docked'))).toBe(true);
+        await page.keyboard.press('End');
+      }
 
       await expect.poll(() => page.evaluate(originalMax => {
         const scroller = document.scrollingElement!;
@@ -438,122 +468,187 @@ test.describe('Owner N20 without JavaScript', () => {
   });
 });
 
-const fieldId = 'vixie:bold-opening-field';
-const titleId = 'vixie:bold-home-title';
-const ownerMotionIds = [fieldId, titleId];
+type LibraryFrame = {
+  time: number; engineVersion: string | null; title: string;
+  mode: string; opacity: number; layout: number[]; width: number; height: number;
+  scale: number; x: number; y: number; bounds: number[][]; art: Array<[string, string, string, number, number]>;
+  ready: boolean; prepared: boolean; harmless: boolean;
+  pose: null | { beat:string; clip:string; src:string; decoded:boolean };
+};
+type LibraryBeat = { role: string; frames: LibraryFrame[]; from: number; until?: number };
 
-async function holdOwnerMotion(page: Page, ids = ownerMotionIds) {
-  await page.addInitScript(ids => {
-    const realAnimate = Element.prototype.animate;
-    const effects: Animation[] = [];
-    Reflect.set(window, '__ownerMotion', effects);
-    Element.prototype.animate = function (frames, options) {
-      const animation = realAnimate.call(this, frames, options);
-      // Capture the real app-owned effect after it receives its ID.
-      queueMicrotask(() => {
-        if (ids.includes(animation.id)) {
-          animation.pause();
-          effects.push(animation);
-        }
-      });
-      return animation;
+async function observeLibraries(page: Page) {
+  await page.addInitScript(() => {
+    const records: LibraryBeat[] = [];
+    const open = new Map<Element, LibraryBeat>();
+    Reflect.set(window, '__legacyLibraryEvidence', records);
+    const box = (node: Element) => {
+      const b = node.getBoundingClientRect();
+      return [b.x + scrollX, b.y + scrollY, b.width, b.height];
     };
-  }, ids);
-}
-
-async function ownerOpeningFrame(page: Page, time?: number) {
-  return page.locator('#wallpaper_intro.hero-wallpaper').evaluate(async (stage, time) => {
-    const heading = stage.querySelector<HTMLElement>(':scope > .hero-copy > h1[data-entrance="title"]')!;
-    const effects = Reflect.get(window, '__ownerMotion') as Animation[];
-    if (time !== undefined) {
-      for (const beat of effects) {
-        const effect = beat.effect as KeyframeEffect;
-        const openingField = effect.pseudoElement === '::before';
-        if (openingField ? effect.target !== stage || effect.getTiming().duration !== 880
-          : effect.target !== heading || effect.getTiming().delay !== 40 || effect.getTiming().duration !== 620)
-          throw new Error('Cinematic cue is attached to the wrong rendered surface');
-        beat.currentTime = time;
-      }
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    }
-    const scrim = getComputedStyle(stage, '::before');
-    const clip = scrim.clipPath.startsWith('polygon(') ? scrim.clipPath.slice(8, -1).split(',').map(pair =>
-      pair.trim().split(/\s+/).map(value => parseFloat(value))) : [];
-    const xs = clip.map(x => x[0]), centroid = xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
-    const css = getComputedStyle(heading);
-    const matrix = new DOMMatrixReadOnly(css.transform === 'none' ? undefined : css.transform);
-    const boxes = Array.from(stage.querySelectorAll('.lead,.intro label,.action-bar a,figcaption,.opening img.wallpaper'))
-      .filter(el => el.getClientRects().length).map(node => {
-        const r = node.getBoundingClientRect();
-        return [r.left, r.top, r.width, r.height];
+    const visible = (node: Element) => node.getClientRects().length && getComputedStyle(node).visibility === 'visible';
+    const value = (str: string, def: number) => Number.isFinite(parseFloat(str)) ? parseFloat(str) : def;
+    const snapshot = (node: HTMLElement, role: string, elapsed: number): LibraryFrame => {
+      const scene = role.startsWith('scene:');
+      const section = node.closest('section')!;
+      const heading = (scene ? section.querySelector('h1,h2') : node) as HTMLElement;
+      const os = document.documentElement.dataset.os;
+      const figure = section.querySelector<HTMLElement>('[data-home-opening]');
+      const bitmap = figure?.querySelector<HTMLImageElement>('img.wallpaper:not(.outgoing)');
+      const source = os ? bitmap?.dataset[os] : undefined;
+      const ready = !!source && figure?.dataset.ready === os && !!bitmap?.complete && bitmap.naturalWidth > 0 &&
+        bitmap.currentSrc === new URL(source, document.baseURI).href;
+      const visibleTitle = [...heading.querySelectorAll<HTMLElement>(':scope > [data-for]')].find(visible) ?? heading;
+      const runs = [...visibleTitle.querySelectorAll<HTMLElement>('[data-anime-run]')];
+      const type = (runs.length ? runs : [heading]).map(el => {
+        const css = getComputedStyle(el);
+        const [x, y] = css.translate.split(/\s+/).map(s => value(s, 0));
+        const [sx, sy] = css.scale.split(/\s+/).map(s => value(s, 1));
+        return { x, y: y ?? 0, scale: Math.min(sx, sy ?? sx) };
       });
-    return { hidden: scrim.content === 'none', extent: xs.length ? Math.max(...xs) - Math.min(...xs) : 0,
-      centroid, opacity: Number(css.opacity), scaleX: matrix.a, y: matrix.f, boxes,
-      layout: [heading.offsetLeft, heading.offsetTop, heading.offsetWidth, heading.offsetHeight] };
-  }, time);
+      const versions = Reflect.get(window, 'gsapVersions') as string[] | undefined;
+      const engineVersion = versions?.find(value => /^3\./.test(value)) ?? null;
+      const answer = scene ? node.querySelector<HTMLImageElement>('img[data-cinema-answer-layer]') : null;
+      const pose = answer ? { beat:node.dataset.cinemaBeat ?? '',clip:getComputedStyle(answer).clipPath,
+        src:answer.currentSrc, decoded:answer.complete && answer.naturalWidth > 0 } : null;
+      const bounds = [...section.querySelectorAll('.lead,.intro label,.action-bar a,.action-bar button,.moments,.moment,.moment .caption,.moment button,.moment a,figcaption,.opening img.wallpaper')]
+        .filter(visible).map(box);
+      const art = [...section.querySelectorAll<HTMLImageElement>('img.wallpaper:not(.outgoing)')].filter(img => visible(img) && img.naturalWidth)
+        .map(img => [img.currentSrc, getComputedStyle(img).objectFit, getComputedStyle(img).objectPosition, img.naturalWidth, img.naturalHeight] as [string, string, string, number, number]);
+      return {
+        time: elapsed, engineVersion,
+        title: (visibleTitle.textContent ?? '').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim(),
+        mode: heading.dataset.animeCadence ?? '', opacity: Number(getComputedStyle(heading).opacity),
+        layout: [heading.offsetTop, heading.offsetLeft, heading.offsetWidth, heading.offsetHeight],
+        width: heading.getBoundingClientRect().width, height: heading.getBoundingClientRect().height, scale: Math.min(...type.map(r => r.scale)),
+        x: Math.max(...type.map(r => Math.abs(r.x))), y: Math.max(...type.map(r => Math.abs(r.y))),
+        bounds, art, ready, prepared: !!source, pose,
+        harmless: !scene || (node.inert && node.getAttribute('aria-hidden') === 'true' && getComputedStyle(node).pointerEvents === 'none'),
+      };
+    };
+    const tick = (time: number) => {
+      requestAnimationFrame(tick);
+      const live = [...document.querySelectorAll<HTMLElement>('[data-gsap-cinema],[data-anime-type]')];
+      for (const [el, record] of open) if (!live.includes(el as HTMLElement)) {
+        record.until = time;
+        open.delete(el);
+      }
+      for (const el of live) {
+        if (!el.closest('section')) continue;
+        const role = el.dataset.gsapCinema ? 'scene:' + el.dataset.gsapCinema : el.dataset.animeType!;
+        let entry = open.get(el);
+        if (!entry || entry.role !== role) {
+          entry = { role, frames: [], from: time };
+          open.set(el, entry);
+          records.push(entry);
+        }
+        if (entry.frames.length < 140) entry.frames.push(snapshot(el, role, (time - entry.from) / 1000));
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
+const evidence = (page: Page) => page.evaluate(() => Reflect.get(window, '__legacyLibraryEvidence') as LibraryBeat[]);
+const starts = async (page: Page) => (await evidence(page)).map(r => r.role);
+const active = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-gsap-cinema],[data-anime-type]')]
+  .map(el => el.dataset.gsapCinema ? 'scene:' + el.dataset.gsapCinema : el.dataset.animeType!));
+function beat(records: LibraryBeat[], role: string) {
+  const match = records.filter(r => r.role === role);
+  expect(match, 'one real ' + role + ' lifecycle').toHaveLength(1);
+  expect(match[0].frames.length).toBeGreaterThan(1);
+  return match[0];
+}
+function verifyType(record: LibraryBeat, minimum: number) {
+  const samples = record.frames;
+  expect(samples.every(f => f.opacity === 1 && f.width > 0)).toBe(true);
+  expect(Math.min(...samples.map(f => f.scale))).toBeLessThan(minimum);
+  const moved = samples.some(f => f.x >= 4 || f.y >= 4) ||
+    Math.max(...samples.map(f => f.width)) - Math.min(...samples.map(f => f.width)) > 4 ||
+    Math.max(...samples.map(f => f.height)) - Math.min(...samples.map(f => f.height)) > 4;
+  expect(moved, 'actual Anime translation or heading width moves').toBe(true);
+  expect(samples.every(f => f.layout.join(',') === samples[0].layout.join(','))).toBe(true);
+  return samples;
 }
 
 test('Owner Home: cinematic field and real headline settle on live reduce and do not replay', async ({ page }, info) => {
   const lang: Locale = info.project.name === 'chromium-desktop' ? 'en' : 'vi';
+  const expected = copy[lang]['phase.androidTitle'];
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await holdOwnerMotion(page);
+  await observeLibraries(page);
   await open(page, '/' + lang + '/?platform=android');
+  const heading = page.locator('#wallpaper_intro h1');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'normal');
-  await expect.poll(() => page.evaluate(() => (Reflect.get(window, '__ownerMotion') as Animation[]).map(a => a.id).sort()))
-    .toEqual([...ownerMotionIds].sort());
-  const start = await ownerOpeningFrame(page, 40);
-  const mid = await ownerOpeningFrame(page, 458);
-  expect(start.extent).toBeGreaterThan(25);
-  expect(mid.extent).toBeGreaterThan(25);
-  expect(mid.centroid - start.centroid).toBeGreaterThanOrEqual(30);
-  expect(start.scaleX).toBeCloseTo(.92, 2);
-  expect(mid.scaleX).toBeGreaterThan(start.scaleX + .03);
-  for (const state of [start, mid]) {
-    expect(state.opacity).toBe(1);
-    expect(state.y).toBeGreaterThanOrEqual(0);
-    expect(state.y).toBeLessThanOrEqual(22);
-    await expect(page.locator('#wallpaper_intro h1')).toHaveAccessibleName(copy[lang]['phase.androidTitle']);
-  }
+  await expect(heading).toHaveAccessibleName(expected);
+  await expect.poll(async () => {
+    const trace = await evidence(page);
+    return (!review || trace.some(r => r.role === 'scene:opening' &&
+      r.frames.some(f => f.pose?.beat === 'answer' && f.pose.decoded && (parseFloat(f.pose.clip.slice(7)) || 0) >= 18))) &&
+      trace.some(r => r.role === 'opening' && r.frames.length >= 2 && r.frames.some(f => f.scale < .97));
+  }).toBe(true);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
-  await expect.poll(() => page.evaluate(ids => document.getAnimations().filter(a => ids.includes(a.id)).length, ownerMotionIds)).toBe(0);
+  await expect.poll(() => active(page)).toEqual([]);
+  const records = await evidence(page);
+  const typography = verifyType(beat(records, 'opening'), .97);
+  expect(typography.every(f => f.title === expected)).toBe(true);
+  const scene = review ? beat(records,'scene:opening').frames.filter(f => f.engineVersion === '3.15.0' && f.pose?.decoded) : [];
+  if (review) {
+    expect(scene.length).toBeGreaterThan(4);
+    expect(scene.every(f => f.prepared && f.ready && f.harmless && f.pose!.src !== f.art[0][0])).toBe(true);
+    expect(scene.some(f => f.pose?.beat === 'hand')).toBe(true);
+    expect(scene.some(f => f.pose?.beat === 'answer' && (parseFloat(f.pose.clip.slice(7)) || 0) >= 18)).toBe(true);
+  } else expect(records.some(r => r.role === 'scene:opening')).toBe(false);
+  const start = scene[0] ?? typography[0], mid = scene.find(f => f.pose?.beat === 'answer') ?? typography.at(-1)!;
+  expect(mid.art).toEqual(start.art);
+  await expect(page.locator('#wallpaper_intro [data-cinema-retained]')).toHaveCount(0);
+  await expect(page.locator('#wallpaper_intro img.wallpaper')).toHaveAttribute('alt',copy[lang]['phase.dozing']);
   await expect(page.locator('#wallpaper_intro input[name=intro][value=android]')).toBeChecked();
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-  const rest = await ownerOpeningFrame(page);
-  expect(rest.hidden).toBe(true);
-  expect([rest.scaleX, rest.y, rest.opacity]).toEqual([1, 0, 1]);
+  await expect(heading).toHaveAccessibleName(expected);
+  await expect(heading).toHaveCSS('scale', 'none');
+  await expect(heading).toHaveCSS('translate', 'none');
+  await expect(heading.locator('[data-anime-run]')).toHaveCount(0);
+  const rest = await heading.evaluate(el => {
+    const h = el as HTMLElement;
+    const section = h.closest('section')!;
+    const bounds = [...section.querySelectorAll('.lead,.intro label,.action-bar a,.action-bar button,.moments,.moment,.moment .caption,.moment button,figcaption,.opening img.wallpaper')]
+      .filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible').map(node => {
+        const r = node.getBoundingClientRect();
+        return [r.x + scrollX, r.y + scrollY, r.width, r.height];
+      });
+    return { layout: [h.offsetTop, h.offsetLeft, h.offsetWidth, h.offsetHeight], bounds };
+  });
   for (const state of [mid, rest]) {
     expect(state.layout).toEqual(start.layout);
-    expect(state.boxes).toHaveLength(start.boxes.length);
-    state.boxes.forEach((rect, i) => rect.forEach((value, j) => {
-      expect(Math.abs(value - start.boxes[i][j]), 'opening controls and art geometry stay fixed').toBeLessThanOrEqual(1);
+    expect(state.bounds).toHaveLength(start.bounds.length);
+    state.bounds.forEach((rect, i) => rect.forEach((value, j) => {
+      expect(Math.abs(value - start.bounds[i][j]), 'opening controls and art geometry stay fixed').toBeLessThanOrEqual(1);
     }));
   }
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'normal');
   await settled(page);
-  expect(await page.evaluate(ids => ({
-    active: document.getAnimations().filter(a => ids.includes(a.id)).length,
-    starts: (Reflect.get(window, '__ownerMotion') as Animation[]).length,
-  }), ownerMotionIds)).toEqual({ active: 0, starts: ownerMotionIds.length });
-  const after = await ownerOpeningFrame(page);
-  expect([after.extent, after.scaleX, after.y]).toEqual([0, 1, 0]);
+  expect((await starts(page)).sort()).toEqual(review ? ['opening','scene:opening'] : ['opening']);
+  expect(await active(page)).toEqual([]);
+  await expect(heading).toHaveCSS('scale', 'none');
+  await expect(heading).toHaveCSS('translate', 'none');
 });
 
 test('Owner Home: cold OS reduce has no new travel and real native scrolling', async ({ page }, info) => {
   const lang: Locale = info.project.name === 'chromium-desktop' ? 'en' : 'vi';
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await holdOwnerMotion(page);
+  await observeLibraries(page);
   await open(page, '/' + lang + '/?platform=windows');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
   await expect(page.locator('#wallpaper_intro h1')).toHaveAccessibleName(copy[lang]['phase.windowsTitle']);
   await page.keyboard.press('PageDown');
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200);
-  expect(await page.evaluate(() => (Reflect.get(window, '__ownerMotion') as Animation[]).length)).toBe(0);
+  expect(await starts(page)).toEqual([]);
+  expect(await active(page)).toEqual([]);
   await expect(page.locator('#wallpaper_intro input[name=intro][value=windows]')).toBeChecked();
 });
 
-const responseId = 'vixie:bold-title-response';
+const responseId = 'response';
 const responseHeading = '#companion_response > h2';
 
 async function enterResponse(page: Page) {
@@ -572,39 +667,28 @@ async function enterResponse(page: Page) {
   throw new Error('Native scrolling did not reach the response heading');
 }
 
-async function responsePaint(page: Page, time?: number) {
-  return page.locator(responseHeading).evaluate(async (heading, time) => {
-    const effects = Reflect.get(window, '__ownerMotion') as Animation[];
-    if (time !== undefined) {
-      const handle = effects[0];
-      const effect = handle?.effect as KeyframeEffect | undefined;
-      if (effect?.getTiming().duration !== 600 || effect.target !== heading || effect.pseudoElement) {
-        throw new Error('No exact response effect on the real semantic H2');
-      }
-      handle.currentTime = time;
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    }
+async function responseRest(page: Page) {
+  return page.locator(responseHeading).evaluate(node => {
+    const heading = node as HTMLElement;
     const css = getComputedStyle(heading);
-    const matrix = new DOMMatrixReadOnly(css.transform === 'none' ? undefined : css.transform);
     const r = heading.getBoundingClientRect();
-    const rects = Array.from(document.querySelectorAll(
-      '#companion_response > .moments, #companion_response .moment, #companion_response .moment > .caption, #companion_response .moment button',
-    )).map(el => {
-      const r = el.getBoundingClientRect();
-      return [r.x + scrollX, r.y + scrollY, r.width, r.height];
+    const bounds = Array.from(document.querySelectorAll(
+      '#companion_response :is(.moments,.moment,.moment .caption,.moment button, .moment a,figcaption)',
+    )).filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible').map(el => {
+      const box = el.getBoundingClientRect();
+      return [box.x + scrollX, box.y + scrollY, box.width, box.height];
     });
-    return { opacity: Number(css.opacity), scaleX: matrix.a, y: matrix.f, width: r.width, rects,
+    return { opacity: Number(css.opacity), scale: css.scale, translate: css.translate, width: r.width, bounds,
       visible: r.width > 0 && r.height > 0 && css.visibility === 'visible',
-      layout: [(heading as HTMLElement).offsetLeft, (heading as HTMLElement).offsetTop,
-        (heading as HTMLElement).offsetWidth, (heading as HTMLElement).offsetHeight] };
-  }, time);
+      layout: [heading.offsetTop, heading.offsetLeft, heading.offsetWidth, heading.offsetHeight] };
+  });
 }
 
 test('Owner Home: native response chapter paints once, keeps geometry, and rests on reduce or input', async ({ page }, info) => {
   const lang: Locale = info.project.name === 'chromium-desktop' ? 'en' : 'vi';
-  const starts = () => page.evaluate(() => (Reflect.get(window, '__ownerMotion') as Animation[]).map(a => a.id));
-  const active = () => page.evaluate(id => document.getAnimations().some(a => a.id === id), responseId);
-  await holdOwnerMotion(page, [responseId]);
+  const responseStarts = async () => (await starts(page)).filter(role => role === responseId);
+  const responseActive = async () => (await active(page)).includes(responseId);
+  await observeLibraries(page);
   for (const phase of ['normal', 'cancel', 'live-reduce', 'reduced'] as const) await test.step(phase, async () => {
     const os = phase === 'cancel' || phase === 'reduced' ? 'windows' : 'android';
     await page.emulateMedia({ reducedMotion: phase === 'reduced' ? 'reduce' : 'no-preference' });
@@ -612,45 +696,47 @@ test('Owner Home: native response chapter paints once, keeps geometry, and rests
     await expect(page.locator('html')).toHaveAttribute('data-motion', phase === 'reduced' ? 'reduce' : 'normal');
     const ready = await page.locator(responseHeading).evaluate(el => el.getBoundingClientRect().top >= innerHeight - 48);
     expect(ready, 'the unopened chapter starts below its trigger').toBe(true);
-    expect(await starts()).toEqual([]);
+    expect(await responseStarts()).toEqual([]);
     await enterResponse(page);
     if (phase === 'reduced') {
-      expect(await starts()).toEqual([]);
-      expect(await active()).toBe(false);
-      const rest = await responsePaint(page);
-      expect([rest.visible, rest.opacity, rest.scaleX, rest.y]).toEqual([true, 1, 1, 0]);
+      expect(await responseStarts()).toEqual([]);
+      expect(await responseActive()).toBe(false);
+      const rest = await responseRest(page);
+      expect([rest.visible, rest.opacity, rest.scale, rest.translate]).toEqual([true, 1, 'none', 'none']);
       return;
     }
-    await expect.poll(starts).toEqual([responseId]);
-    const before = await responsePaint(page, 0);
-    const mid = await responsePaint(page, 330);
-    expect(before.visible && mid.visible).toBe(true);
-    expect(before.opacity).toBe(1);
-    expect(mid.opacity).toBe(1);
-    expect(before.scaleX).toBeCloseTo(.94, 2);
-    expect(before.y).toBeGreaterThanOrEqual(0);
-    expect(before.y).toBeLessThanOrEqual(16);
-    expect(mid.scaleX).toBeGreaterThan(before.scaleX + .02);
-    expect(mid.width).toBeGreaterThan(before.width);
+    await expect.poll(async () => (await evidence(page)).some(r => r.role === responseId &&
+      r.frames.length >= 3 && r.frames.some(f => f.scale < .91))).toBe(true);
     if (phase === 'cancel') {
       await page.keyboard.press('Escape');
     } else if (phase === 'live-reduce') {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
-    } else {
-      await page.evaluate(() => (Reflect.get(window, '__ownerMotion') as Animation[])[0].finish());
     }
-    await expect.poll(active).toBe(false);
+    await expect.poll(responseActive).toBe(false);
     await settled(page);
-    const rest = await responsePaint(page);
-    expect([rest.visible, rest.opacity, rest.scaleX, rest.y]).toEqual([true, 1, 1, 0]);
-    expect(Math.abs(before.width / rest.width - .94)).toBeLessThan(.015);
-    expect(before.rects.length).toBeGreaterThanOrEqual(6);
+    const event = beat(await evidence(page), responseId);
+    const painted = verifyType(event, .92);
+    expect(painted.every(f => f.mode === 'whole' && f.title === copy[lang]['phase.response'])).toBe(true);
+    if (phase === 'normal') {
+      expect(event.until).toBeDefined();
+      expect(event.until! - event.from).toBeGreaterThanOrEqual(390);
+      expect(event.until! - event.from).toBeLessThanOrEqual(585);
+      expect(painted.some(f => f.scale >= .965)).toBe(true);
+    }
+    const profile = [info.project.name, phase, lang, os, JSON.stringify(page.viewportSize())].join(' / ');
+    const before = painted.reduce((least, frame) => frame.width < least.width ? frame : least);
+    const mid = painted.reduce((greatest, frame) => frame.width > greatest.width ? frame : greatest);
+    expect(mid.width - before.width, profile + ': distinct painted heading width excursion').toBeGreaterThan(4);
+    const rest = await responseRest(page);
+    expect([rest.visible, rest.opacity, rest.scale, rest.translate]).toEqual([true, 1, 'none', 'none']);
+    expect(rest.width).toBeGreaterThan(before.width);
+    expect(before.bounds.length).toBeGreaterThanOrEqual(6);
     for (const state of [mid, rest]) {
-      expect(state.layout).toEqual(before.layout);
-      expect(state.rects).toHaveLength(before.rects.length);
-      state.rects.forEach((r, i) => r.forEach((value, j) => {
-        expect(Math.abs(value - before.rects[i][j]), 'protected chapter geometry').toBeLessThanOrEqual(1);
+      expect(state.layout, profile + ': semantic H2 layout').toEqual(before.layout);
+      expect(state.bounds, profile + ': protected chapter surfaces').toHaveLength(before.bounds.length);
+      state.bounds.forEach((r, i) => r.forEach((value, j) => {
+        expect(Math.abs(value - before.bounds[i][j]), profile + ': protected chapter geometry').toBeLessThanOrEqual(1);
       }));
     }
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -658,15 +744,15 @@ test('Owner Home: native response chapter paints once, keeps geometry, and rests
     await page.keyboard.press('Home');
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
     await enterResponse(page);
-    expect(await starts()).toEqual([responseId]);
-    expect(await active()).toBe(false);
+    expect(await responseStarts()).toEqual([responseId]);
+    expect(await responseActive()).toBe(false);
   });
 });
 
 test('Owner Home: touching the 48px response seam does not consume the next positive intersection', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await holdOwnerMotion(page, [responseId]);
+  await observeLibraries(page);
   await open(page, '/vi/?platform=android');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'normal');
   const heading = page.locator(responseHeading);
@@ -683,13 +769,12 @@ test('Owner Home: touching the 48px response seam does not consume the next posi
   expect(start.edge).toBe(619);
   const delta = start.seamY - start.y;
   expect(delta).toBeGreaterThan(0);
-  const starts = () => page.evaluate(() =>
-    (Reflect.get(window, '__ownerMotion') as Animation[]).map(a => a.id));
+  const responseStarts = async () => (await starts(page)).filter(role => role === responseId);
   const exactRest = (y: number, top: number) => heading.evaluate(async (el, expected) => {
     for (let i = 0; i < 3; i++) {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       const css = getComputedStyle(el);
-      const translation = css.transform === 'none' ? 0 : new DOMMatrixReadOnly(css.transform).f;
+      const translation = parseFloat(css.translate.split(' ')[1]) || 0;
       if (scrollY !== expected.y || el.getBoundingClientRect().top - translation !== expected.top ||
           document.documentElement.dataset.phaseWheel === 'active') return false;
     }
@@ -697,18 +782,23 @@ test('Owner Home: touching the 48px response seam does not consume the next posi
   }, { y, top });
   await page.mouse.wheel(0, delta);
   await expect.poll(() => exactRest(start.seamY, start.edge), { message: 'real wheel settles on the exact zero-area seam' }).toBe(true);
-  expect(await starts(), 'touching the edge must not play the H2').toEqual([]);
+  expect(await responseStarts(), 'touching the edge must not play the H2').toEqual([]);
   await page.mouse.wheel(0, 16);
   await expect.poll(() => exactRest(start.seamY + 16, start.edge - 16), { message: 'one real step yields 16px of intersection' }).toBe(true);
-  await expect.poll(starts, { message: 'positive intersection plays once after a prior zero-area touch' }).toEqual([responseId]);
-  const cue = await heading.evaluate(el => {
-    const [animation] = Reflect.get(window, '__ownerMotion') as Animation[];
-    const effect = animation.effect as KeyframeEffect;
-    return { target: effect.target === el, duration: effect.getTiming().duration, pseudo: effect.pseudoElement ?? null,
-      wheels: Reflect.get(window, '__responseSeamWheels'), bodyFocus: document.activeElement === document.body };
-  });
-  expect(cue).toEqual({ target: true, duration: 600, pseudo: null, bodyFocus: true,
-    wheels: [{ trusted: true, delta }, { trusted: true, delta: 16 }] });
+  await expect.poll(responseStarts, { message: 'positive intersection plays once after a prior zero-area touch' }).toEqual([responseId]);
+  await expect.poll(() => active(page)).not.toContain(responseId);
+  await settled(page);
+  const recorded = beat(await evidence(page), responseId);
+  const frames = verifyType(recorded, .92);
+  expect(frames.every(frame => frame.mode === 'whole' && frame.title === copy.vi['phase.response'])).toBe(true);
+  expect(recorded.until).toBeDefined();
+  expect(recorded.until! - recorded.from).toBeGreaterThanOrEqual(390);
+  expect(recorded.until! - recorded.from).toBeLessThanOrEqual(585);
+  await expect(heading).toHaveCSS('scale', 'none');
+  const cue = await heading.evaluate(() => ({
+    wheels: Reflect.get(window, '__responseSeamWheels'), bodyFocus: document.activeElement === document.body,
+  }));
+  expect(cue).toEqual({ bodyFocus: true, wheels: [{ trusted: true, delta }, { trusted: true, delta: 16 }] });
 });
 
 test('Owner Home: keyboard dock language has a live 2px cue without moving the link', async ({ page }) => {

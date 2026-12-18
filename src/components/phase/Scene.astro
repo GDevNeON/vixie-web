@@ -9,6 +9,21 @@ const { t, link } = copy(lang)
 const isCard = kind.startsWith('contact_') || kind === 'quiet_workspace'
 const [android, windows] = await Promise.all([media('android', kind), media('windows', kind)])
 const posters = { android, windows }
+async function cinemaAnswer(os: Platform) {
+  const base = posters[os]
+  if (base.rights !== 'review-only' || !base.light) return
+  const answer = await media(os, 'wallpaper_contact')
+  if (answer.rights !== 'review-only' || !answer.light || answer.light === base.light ||
+      base.width * answer.height !== answer.width * base.height) return
+  return {
+    src: answer.light,
+    alt: t(os === 'android' ? 'openingAwakeAndroid' : 'openingAwakeWindows'),
+  }
+}
+// Data only: Home may request this exact derivative later; never preload it.
+const [androidAnswer, windowsAnswer] = homeOpening && kind === 'wallpaper_dozing'
+  ? await Promise.all([cinemaAnswer('android'), cinemaAnswer('windows')])
+  : [undefined, undefined]
 const androidAlt = t(android.altKey, android.os)
 const windowsAlt = t(windows.altKey, windows.os)
 const apps = ['mail', 'image', 'globe', 'calendar', 'camera']
@@ -38,6 +53,8 @@ const seam = registration[kind]
       data-reveal={isCard ? 'media' : kind === 'wallpaper_contact' ? 'slide' : undefined}
       data-android={android.light} data-windows={windows.light}
       data-alt-android={androidAlt} data-alt-windows={windowsAlt}
+      data-cinema-answer-android={androidAnswer?.src} data-cinema-answer-windows={windowsAnswer?.src}
+      data-cinema-alt-android={androidAnswer?.alt} data-cinema-alt-windows={windowsAnswer?.alt}
       data-focus-android={seam.android.join(',')} data-focus-windows={seam.windows.join(',')}
       data-full-android={android.full} data-full-windows={windows.full}
       data-size-android={android.full ? android.bytes : undefined}

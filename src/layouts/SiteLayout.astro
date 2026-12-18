@@ -1,7 +1,8 @@
 ---
 import '../styles/global.css'
 import '../styles/phase-owner-motion.css'
-import '../styles/phase-bold-motion.css'
+import '../styles/phase-gsap-cinema.css'
+import '../styles/phase-anime-type.css'
 import Navigation from '../components/phase/Navigation.astro'
 import Footer from '../components/phase/Footer.astro'
 import { copy, releaseLabels, type Page, type Locale } from '../components/phase/content'
@@ -67,6 +68,15 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
     <script is:inline>
       (() => {
         const root = document.documentElement
+        // Pointer-down can retain :focus-visible on an already focused link.
+        // Record the real input before any control receives the event.
+        document.addEventListener('pointerdown', event => {
+          if (event.isTrusted && event.button === 0) root.dataset.phaseInput = 'pointer'
+        }, {capture:true,passive:true})
+        document.addEventListener('keydown', event => {
+          if (event.isTrusted && !event.ctrlKey && !event.altKey && !event.metaKey &&
+              !['Shift','Alt','Meta','Control'].includes(event.key)) root.dataset.phaseInput = 'keyboard'
+        }, {capture:true,passive:true})
         const query = new URLSearchParams(location.search)
         const get = key => {try {return localStorage.getItem('vixie.'+key)}catch{return null}}
         root.classList.add('js')

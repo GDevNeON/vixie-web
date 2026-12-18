@@ -57,21 +57,26 @@ const groups = [
     .footer-links h3 { margin-bottom:var(--space-2); }
   }
 
-  footer :is(h2,h3) {
-    text-decoration:underline 1px transparent;
-    text-underline-offset:var(--space-1);
-    transition:text-decoration-color var(--dur-hover) var(--ease);
+  footer a[aria-current="page"] { font-weight:600; }
+  footer a[aria-current="page"]::before {
+    content:"";
+    flex:none;
+    inline-size:5px;
+    block-size:5px;
+    border-radius:50%;
+    background:currentColor;
   }
-  footer div:focus-within > :is(h2,h3),
-  footer a:is(:focus-visible,:active) { text-decoration:underline 1px currentColor; }
-  footer a[aria-current="page"] { text-decoration:underline 2px currentColor; }
+  @media (forced-colors:active) {
+    footer a[aria-current="page"]::before {
+      forced-color-adjust:none;
+      background:LinkText;
+    }
+  }
   .footer-pending { margin-block:0; }
   .legal > .footer-pending { flex:1 1 100%; }
-  .legal, .signature { transition:border-color var(--dur-hover) var(--ease); }
   .signature {
     margin-top:var(--space-6);
     padding-block:var(--space-4);
     border-bottom:1px solid var(--color-divider);
   }
-  .legal:focus-within, footer:focus-within .signature { border-color:currentColor; }
 </style>

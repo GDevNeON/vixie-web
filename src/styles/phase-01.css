@@ -16,21 +16,36 @@ h3,.choice-name { font-size:var(--text-h3); font-weight:600; line-height:1.4; }
   min-width:var(--space-7); min-height:var(--space-7); cursor:pointer;
   display:inline-flex; align-items:center; justify-content:center; gap:var(--space-2);
   border-radius:var(--radius-2); touch-action:manipulation;
-  transition:background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), text-decoration-color var(--dur-hover) var(--ease);
+  transition:background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease);
 }
-:where(a,button) {color:inherit; font:inherit; text-underline-offset:var(--space-1);}
-:where(a):not(.logo,.primary){text-decoration: underline 1px transparent;}
-:where(a,button,summary,label):active { outline: 1px solid currentColor; outline-offset:-3px; transition-duration:var(--dur-instant); }
+:where(a,button) {color:inherit; font:inherit;}
+:where(a) {text-decoration:none;}
+:where(a,button,summary,label):active { color:var(--color-accent-text); transition-duration:var(--dur-instant); }
 :focus-visible,label:has(:focus-visible) { outline:2px solid var(--color-focus-ring); outline-offset:var(--space-1); }
+:root[data-phase-input="pointer"] :where(a,button,summary,input,select,textarea,[tabindex]):focus,
+:root[data-phase-input="pointer"] :where(label):has(:focus),
+:root:not(.js) :where(a,button,summary,label):active:hover,
+:root:not(.js) :where(label):has(input:active:hover) { outline:none; }
 main:focus { outline:0 }
 .primary,.secondary { gap:var(--space-4); font:400 var(--text-body)/1.5 var(--font-primary); }
 .primary { background:var(--color-text); color:var(--color-canvas); padding:var(--space-2) var(--space-5); }
-a.secondary,button.secondary {text-decoration:underline; text-decoration-thickness:1px; }
+.primary:active { background:var(--color-text-muted); color:var(--color-canvas); }
+/* A link with no existing destination glyph still reads as an action
+   without relying on a color shift or decorating the text. */
+a.secondary:not(:has(.glyph)) { column-gap:var(--space-2); }
+:is(a.secondary,#site_footer .footer-links a,#site_footer .legal a:not(.lang-switch)):not(:has(.glyph))::after {
+  content:"";
+  flex:none;
+  inline-size:.4em;
+  block-size:.4em;
+  border-block-start:1.5px solid currentColor;
+  border-inline-end:1.5px solid currentColor;
+  transform:rotate(45deg);
+}
 .glyph { display:inline-block;flex:none;width:20px;height:20px;aspect-ratio:1;background:currentColor;mask:var(--icon) center / contain no-repeat; }
 @media (hover:hover) and (pointer:fine) {
-  a:not(.primary,.logo):hover { text-decoration-color:currentColor; }
-  .primary:hover { background:var(--color-text-muted);color:var(--color-canvas);text-decoration:underline; }
-  .secondary:hover { text-decoration-thickness:2px; color:var(--color-accent-text); }
+  a:not(.primary,.logo):hover,.secondary:hover { color:var(--color-accent-text); }
+  .primary:hover { background:var(--color-text-muted);color:var(--color-canvas); }
   @media (prefers-reduced-motion:no-preference) {
     :root:not([data-motion=reduce]) .secondary:hover .glyph { transform:translateX(2px); }
     :root:not([data-motion=reduce]) .support .secondary:hover .glyph,:root:not([data-motion=reduce]) .sheet-body nav a:hover .glyph {transform:translate(1px,-1px);}
@@ -66,7 +81,6 @@ html[data-topic=creators] [data-topic-copy=creators]{display:block!important}
 .icon-button .glyph { width:var(--space-5);height:var(--space-5); }
 .lang-switch .glyph { width:var(--space-4);height:var(--space-4); }
 .dock-language { gap:var(--space-1); }
-.dock-language:focus-visible { text-decoration:underline 2px currentColor; }
 .action-bar,.plain-nav,.sheet-actions,.appearance,.play-actions {flex-wrap:wrap;}
 .hero .dock-language,.hero .dock-menu {display:none}
 .inside .action-bar {gap:var(--space-4)}
@@ -79,7 +93,7 @@ html:has(dialog[open]:not([data-inline])) { overflow:hidden; }
   padding-block:0 calc(var(--space-stack) + env(safe-area-inset-bottom));
   padding-inline:max(var(--space-stack),env(safe-area-inset-left)) max(var(--space-stack),env(safe-area-inset-right));
 }
-main:focus-visible .utility h1 {
+:root:not([data-phase-input="pointer"]) main:focus-visible .utility h1 {
   outline:2px solid var(--color-focus-ring);
   outline-offset:var(--space-1);
 }
@@ -89,7 +103,7 @@ main:focus-visible .utility h1 {
 .sheet-body nav a,.help section a,.help summary {display:flex;justify-content:space-between;border-top:1px solid var(--color-divider); }
 .appearance {margin-block:var(--space-5) var(--space-4);gap:var(--space-2)}
 .appearance label {padding-inline:var(--space-2);flex:auto}
-.appearance label:has(:checked) {background:var(--color-surface-alt);box-shadow:inset 0 -2px var(--color-accent)}
+.appearance label:has(:checked) {background:var(--color-surface-alt)}
 /* One gesture, one platform, one download. */
 .hero,.downloads,.instructions,.support {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--space-6);align-items:center;}
 .hero-copy,.downloads>div {grid-column:span 5;}
@@ -108,9 +122,9 @@ main:focus-visible .utility h1 {
 .intro label {justify-content:center;gap:var(--space-4);padding-inline:var(--space-2);border:1px solid var(--color-control-border);}
 .platforms label {
   position:relative;
-  transition:background-color var(--dur-hover) var(--ease),box-shadow var(--dur-instant) var(--ease);
+  transition:background-color var(--dur-hover) var(--ease);
 }
-.platforms label:has(input:active) { box-shadow:inset 0 0 0 1px currentColor; }
+.platforms label:has(input:active) .choice-name > .glyph { color:var(--color-accent-text); }
 .choice-name {white-space:nowrap;}
 .choice-name,.platforms .check {display:flex;align-items:center;gap:var(--space-2)}
 .platforms .check {visibility:hidden;}
@@ -157,7 +171,7 @@ main:focus-visible .utility h1 {
 .fallback-actions {display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-5);}
 .fallback-actions a {max-width:100%;text-align:start;text-wrap:balance;}
 .image-fallback:focus-within,.scene[data-pending] figcaption {border-color:var(--color-accent-text);}
-.scene[data-pending] figcaption {text-decoration:underline dotted;text-underline-offset:var(--space-1);}
+.scene[data-pending] figcaption {color:var(--color-text);}
 .scene[data-picture=windows] [data-for=android],.scene[data-picture=android] [data-for=windows] {display:none!important;}
 :where(html) .scene[data-picture=windows] [data-for=windows],:where(html) .scene[data-picture=android] [data-for=android] {display:block!important;}
 .opening .art::before,.opening .art::after {content:"";position:absolute;z-index:2;width:50%;height:7%;background:var(--color-canvas);}
@@ -165,7 +179,7 @@ main:focus-visible .utility h1 {
    exposes a gap or reaches farther into the face or launcher vertically. */
 .opening .art::before {top:0;right:0;box-shadow:var(--space-2) 0 var(--color-canvas);}
 .opening .art::after {bottom:0;left:0;box-shadow:calc(-1 * var(--space-2)) 0 var(--color-canvas);}
-.cmyk,.moments::before {display:block;position:absolute;z-index:3;left:0;bottom:7%;width:var(--space-4);height:var(--space-1);background:var(--color-cyan);box-shadow:var(--space-4) 0 var(--color-magenta),var(--space-6) 0 var(--color-yellow),var(--space-7) 0 var(--color-ink);}
+.cmyk {display:block;position:absolute;z-index:3;left:0;bottom:7%;width:var(--space-4);height:var(--space-1);background:var(--color-cyan);box-shadow:var(--space-4) 0 var(--color-magenta),var(--space-6) 0 var(--color-yellow),var(--space-7) 0 var(--color-ink);}
 .launcher {position:absolute;inset:auto 0 11%;display:flex;justify-content:center;gap:4%;pointer-events:none;}
 .launcher span {width:9%; background:var(--color-surface);padding:1.4%;border-radius:var(--radius-pill);}
 .launcher img {width:100%;height:auto;}
@@ -179,7 +193,6 @@ main:focus-visible .utility h1 {
 .chat-shape .glyph {display:block;width:18%;height:auto;}
 /* Response strip */
 .moments {position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-6);margin-top:var(--space-7);}
-.moments::before {content:"";top:0;}
 .card {background:var(--color-surface);border-radius:var(--radius-2);padding:var(--space-stack);}
 .moment {padding:0;display:flex; flex-direction:column;}
 .still {display:flex;flex-direction:column-reverse;}
@@ -232,7 +245,7 @@ main:focus-visible .utility h1 {
 #cost-status {text-align:right;}
 footer {border-top:1px solid var(--color-divider);padding-block:var(--space-section) var(--space-5);}
 .support>* {grid-column:span 6;}
-.support .secondary {justify-content:space-between;border-bottom:1px solid var(--color-control-border);text-decoration:none;}
+.support .secondary {justify-content:space-between;}
 .footer-links {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-6);margin-block:var(--space-section);}
 .footer-links h3 {margin-bottom:var(--space-4);}
 .footer-links a {display:flex;justify-content:flex-start;width:fit-content;}
@@ -251,7 +264,7 @@ footer {border-top:1px solid var(--color-divider);padding-block:var(--space-sect
 .help summary::-webkit-details-marker {display:none;}
 .help details[open] summary .glyph {transform:rotate(180deg);}
 .help summary { gap:var(--space-2); }
-.help summary:is(:active,:focus-visible) { text-decoration:underline 1px currentColor;text-underline-offset:var(--space-1); }
+.help summary:is(:active,:focus-visible) > .glyph { color:var(--color-accent-text); }
 .help details p { position:relative; }
 .help details p::before {
   content:"";
@@ -577,36 +590,23 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 .opening .cmyk i:nth-child(2) { left:100%;background:var(--color-magenta); }
 .opening .cmyk i:nth-child(3) { left:200%;background:var(--color-yellow); }
 .opening .cmyk i:nth-child(4) { left:300%;background:var(--color-ink); }
-.platforms label::after {
-  content:"";position:absolute;pointer-events:none;inset:auto 0 0;
-  height:2px;background:var(--color-accent);transform-origin:left;
-  transform:scaleX(0);transition:transform var(--dur-mid) var(--ease);
-}
-.platforms label:has(:checked)::after { transform:scaleX(1); }
 .platforms .choice-name .glyph,.platforms .check .glyph,.platforms .hint {
-  transition:color var(--dur-hover) var(--ease),text-decoration-color var(--dur-hover) var(--ease);
+  transition:color var(--dur-hover) var(--ease);
 }
-.platforms .hint { text-decoration:underline 1px transparent;text-underline-offset:var(--space-1); }
 .platforms label:has(:checked) .choice-name .glyph,
 .platforms label:focus-within .check .glyph { color:var(--color-accent-text); }
 .platforms label:has(:checked) .hint,
-.platforms label:focus-within .hint { text-decoration-color:var(--color-text-muted); }
-.scene .art { outline:1px solid transparent;outline-offset:-1px; }
-.scene .art,.scene figcaption { transition:outline-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease); }
-.scene .launcher span,.scene .pointer,.scene .chat-shape {
-  outline:1px solid transparent;outline-offset:1px;
-  transition:outline-color var(--dur-hover) var(--ease);
-}
-.hero:focus-within .opening .art,.comparison:focus-within .art,.scene:focus-within .art {
-  outline-color:var(--color-text);
-}
+.platforms label:focus-within .hint { color:var(--color-text); }
+.scene figcaption { transition:color var(--dur-hover) var(--ease); }
 .hero:focus-within .opening figcaption,.comparison:focus-within figcaption,
 .scene:focus-within figcaption { color:var(--color-accent-text); }
-.hero:has(.intro:focus-within) .launcher span,
-.comparison:has(.compare:focus-within) :is(.launcher span,.pointer,.chat-shape) { outline-color:var(--color-canvas); }
 @media (forced-colors:active) {
-  .platforms label:has(:checked) { outline:1px solid Highlight;outline-offset:-3px; }
-  .platforms label:has(:focus-visible) { outline:2px solid Highlight;outline-offset:var(--space-1); }
+  :focus-visible,label:has(:focus-visible),
+  :root:not([data-phase-input="pointer"]) main:focus-visible .utility h1 { outline-color:Highlight; }
+  .platforms label:has(:checked) .check .glyph {
+    forced-color-adjust:none;
+    background-color:ButtonText;
+  }
 }
 
 /* The same native links move from statement to dock. Compact comparison
@@ -676,20 +676,11 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 .sheet-body .appearance label { min-inline-size:max-content; }
 .sheet-body .appearance legend { padding-block-end:var(--space-1); }
 .sheet-body .appearance input { max-inline-size:100%; }
-.sheet-body .appearance label:has(:checked) { box-shadow:inset 0 -2px var(--color-accent); }
 .sheet-body .appearance label:focus-within .glyph { color:var(--color-accent-text); }
-.sheet-body .appearance label { transition:box-shadow var(--dur-mid) var(--ease),background-color var(--dur-hover) var(--ease); }
-.mast .logo,.sheet-top h2 { position:relative; }
+.sheet-body .appearance label { transition:background-color var(--dur-hover) var(--ease); }
+.sheet-top h2 { position:relative; }
 .action-slot:has(.docked) { box-shadow:inset 0 -1px var(--color-divider); }
-.site-nav :is(a:not(.primary,.logo),button):focus-visible { text-decoration:underline; }
-.skip:focus-visible { box-shadow:inset 0 0 0 1px var(--color-focus-ring); }
-.sheet-body nav a:focus-visible { background:var(--color-surface-alt); }
-.mast .logo::after,.skip::after {
-  content:"";position:absolute;left:0;bottom:0;width:100%;height:1px;
-  background:currentColor;transform:scaleX(0);transform-origin:left;
-  transition:transform var(--dur-hover) var(--ease);
-}
-.mast .logo:focus-visible::after,.skip:focus::after { transform:scaleX(1); }
+:root:not([data-phase-input="pointer"]) .sheet-body nav a:focus-visible { background:var(--color-surface-alt); }
 .sheet-top h2::after {
   content:"";position:absolute;pointer-events:none;
   inset-block-start:.2em;inset-inline-start:calc(-1 * var(--space-1));
@@ -698,13 +689,6 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
   transition:transform var(--dur-hover) var(--ease);
 }
 .sheet-body:focus-within .sheet-top h2::after { transform:scaleY(1); }
-@media (hover:hover) and (pointer:fine) {
-  .mast .logo:hover::after { transform:scaleX(.65); }
-}
-.mast .logo:active::after { transform:scaleX(1); }
-:is(.mast,.sheet-body,.action-bar) :is(button,a):active {
-  box-shadow:inset 0 0 0 1px currentColor;
-}
 :is(.mast,.sheet-body,.action-bar) .icon-button:focus-visible .glyph,
 :is(.mast,.sheet-body,.action-bar) .lang-switch:focus-visible .glyph { color:var(--color-accent-text); }
 :is(.mast,.sheet-body,.action-bar) .glyph { transition:color var(--dur-hover) var(--ease),transform var(--dur-hover) var(--ease); }
@@ -852,7 +836,5 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
     forced-color-adjust:none;
     background-color:ButtonText;
   }
-  :is(.site-nav,.sheet-body,.action-bar) .primary { outline:1px solid LinkText; }
-  :is(.site-nav,.sheet-body,.action-bar) .primary:focus-visible { outline:2px solid Highlight; }
-  .sheet-body .appearance label:has(:checked) { border-block-end:2px solid Highlight; }
+  :is(.site-nav,.sheet-body,.action-bar) .primary { border:1px solid ButtonText; }
 }

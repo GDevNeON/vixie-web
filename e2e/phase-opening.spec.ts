@@ -49,6 +49,22 @@ if (process.env.VIXIE_REVIEW === '1' && process.env.VIXIE_PUBLIC !== '1' &&
   }
 }
 
+// Pin the approved other pose independently of renderer output. Removal or
+// replacement exercises the real static/dozing branch, not a changed test.
+const awakeSources = {
+  android:'5ca0057915f40a2eab54fbf081d820e5d683cf95c05d9991e6b86035da11da6d',
+  windows:'34b4082b832330fa8195e55c4013ef0581470d96a092e50b367d0cc6a08b2a36',
+};
+const openingPair = new Set([...eligible].filter(os => {
+  try {
+    const file = new URL('../src/assets/phase-01/' + os + '_wallpaper_contact.webp', import.meta.url);
+    const stat = lstatSync(file, { throwIfNoEntry:false });
+    return !!stat?.isFile() && stat.size < 2_000_000 &&
+      createHash('sha256').update(readFileSync(file)).digest('hex') === awakeSources[os];
+  } catch { return false; }
+}));
+const answerKey = (os: OS) => os === 'android' ? 'phase.openingAwakeAndroid' : 'phase.openingAwakeWindows';
+
 test.use({ reducedMotion: 'reduce' });
 test.setTimeout(180_000);
 
@@ -78,7 +94,12 @@ async function selected(page: Page, lang: Locale, os: OS, availability = pending
     await expect(scene.locator('figcaption')).toBeVisible();
     await expect(scene.locator('figcaption')).toHaveText(t['phase.openingCaption'].replace('{os}', devices[os]), { useInnerText: true });
     await expect(scene.locator('img.wallpaper')).toBeVisible();
-    await expect(scene.locator('img.wallpaper')).toHaveAttribute('alt', t['phase.dozing']);
+    const meaning = await scene.evaluate(figure => {
+      const original = figure.querySelector<HTMLImageElement>('img.wallpaper')!;
+      return { alt:original.alt, awake:figure.dataset.openingPose === 'awake' };
+    });
+    expect(meaning.alt).toBe(t[meaning.awake ? answerKey(os) : 'phase.dozing']);
+    if (meaning.awake) expect(openingPair.has(os)).toBe(true);
     await expect(scene.locator('.image-fallback')).toBeHidden();
   } else {
     await expect(scene.locator('img.wallpaper')).not.toHaveAttribute('src');
@@ -322,7 +343,12 @@ async function inspect(page: Page, os: OS, fit = true) {
       const shape = getComputedStyle(art, pseudo);
       const w = parseFloat(shape.width), h = parseFloat(shape.height);
       check(shape.content !== 'none' && w > 0 && h > 0, pseudo + ' missing opposing paper cut');
-      return new DOMRect(i ? cut.left : cut.right - w, i ? cut.bottom - h : cut.top, w, h);
+      const x = i ? cut.left + parseFloat(shape.left) : cut.right - parseFloat(shape.right) - w;
+      const y = i ? cut.bottom - parseFloat(shape.bottom) - h : cut.top + parseFloat(shape.top);
+      const mark = new DOMRect(x, y, w, h);
+      check(inside(mark, cut) && !overlaps(mark, cap), pseudo + ' paper cut overlaps the caption or leaves the photo');
+      if (i) check(w === 1 && h > w, 'caption-side paper cut is not vertical');
+      return mark;
     });
     const glyphs = Array.from(art.querySelectorAll<HTMLImageElement>('.launcher span img'));
     check(glyphs.length === 5, 'missing launcher cues');
@@ -631,14 +657,7 @@ test('C.long-text', async ({ page }, info) => {
 });
 
 
-// 01-05-2: seek and interrupt the actual authored WAAPI effects. The test
-// changes only their clocks, never keyframes, style, or production timers.
-const field = 'vixie:bold-opening-field';
-const headingCue = 'vixie:bold-home-title';
-const entrance = {
-  [field]: [0, 880],
-  [headingCue]: [40, 620],
-};
+// Keep the cut-specific WAAPI controls for the actual 180ms match planes.
 const cuts = ['vixie:match-cut', 'vixie:match-seam'];
 type OpeningProbe = typeof window & { openingEffects: Animation[] };
 
@@ -699,20 +718,126 @@ function samePosture(actual: Awaited<ReturnType<typeof posture>>, still: Awaited
       expect(Math.abs(value - still[i].box[j]), key + ' ' + ['x', 'y', 'width', 'height'][j]).toBeLessThanOrEqual(1);
 }
 
-async function openingPaint(page: Page) {
-  return page.locator(home).evaluate(hero => {
-    const h1 = hero.querySelector('h1')!;
-    const style = getComputedStyle(h1);
-    const m = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
-    const pseudo = getComputedStyle(hero, '::before');
-    const width = hero.getBoundingClientRect().width;
-    const points = pseudo.clipPath.startsWith('polygon(') ? pseudo.clipPath.slice(8, -1).split(',').map(pair =>
-      pair.trim().split(/\s+/).map(value => parseFloat(value))) : [];
-    const firstX = points.reduce((sum, p) => sum + p[0], 0) / (points.length || 1);
-    return { width, vertices: points.length, spread: points.length ? Math.max(...points.map(p => p[0])) -
-      Math.min(...points.map(p => p[0])) : 0, firstX, opacity: Number(style.opacity), scaleX: m.a, y: m.f,
-      pointer: pseudo.pointerEvents, hidden: pseudo.content === 'none' };
-  });
+type OpeningFrame = {
+  t: number; stage: boolean; pointer: string; inert: boolean; belowCopy: boolean; type: boolean; opacity: number; text: string;
+  movie: { beat:string; contact:number; answer:null | {src:string; ready:boolean; crop:string; box:number[]; clip:string} };
+  pose: string; motion: { x:number; y:number; sx:number; opacity:number }[];
+  posture: {key:string; box:number[]}[]; copyFits: boolean; controlsHit: boolean; downloadVisible: boolean;
+  art: { src:string; position:string; fit:string; transform:string; ready:string } | null;
+};
+
+const sceneStartKey = 'opening-test:q12-scene';
+const typeStartKey = 'opening-test:q12-type';
+
+async function observeOpening(page: Page, interrupt?: () => Promise<void>, requiresArt = false) {
+  if (interrupt) await page.exposeBinding('__openingFocusCue', interrupt);
+  await page.addInitScript(({ sceneStartKey, typeStartKey, interrupting, requiresArt }) => {
+    const frames: OpeningFrame[] = [];
+    Reflect.set(window, '__openingFrames', frames);
+    const started = new WeakSet<Element>();
+    let mark = 0, raf = 0;
+    let typing = false, wasLive = false, fired = false;
+    const ready = (el: Element) => el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0;
+    const bounds = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height];
+    };
+    const painted = (el: Element) => {
+      const css = getComputedStyle(el);
+      const read = (s: string) => s === 'none' ? [] : s.split(/\s+/).map(parseFloat);
+      const [x = 0, y = 0] = read(css.translate);
+      const [sx = 1] = read(css.scale);
+      return { x,y,sx,opacity:Number(css.opacity) };
+    };
+    const tally = (key: string) => sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key)) + 1));
+    const sample = () => {
+      const hero = document.querySelector<HTMLElement>('#wallpaper_intro.hero-wallpaper');
+      const h1 = hero?.querySelector<HTMLHeadingElement>('h1');
+      if (!hero || !h1) return;
+      const stage = hero.querySelector<HTMLElement>('figure[data-home-opening] > .art > [data-gsap-cinema="opening"]');
+      const type = h1.dataset.animeType === 'opening';
+      if (stage && !started.has(stage)) {
+        started.add(stage);
+        tally(sceneStartKey);
+        mark = performance.now();
+      }
+      if (type && !typing) tally(typeStartKey);
+      typing = type;
+      const live = !!stage || type;
+      if (!live && !wasLive) return;
+      wasLive = live;
+      const poses = frames.filter(cue => cue.stage).length;
+      if (poses >= 125 && live) return;
+      const stageStyle = stage && getComputedStyle(stage);
+      const text = h1.innerText.replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+      const runs = [...h1.querySelectorAll('[data-anime-run]')].filter(ready);
+      const motion = (runs.length ? runs : [h1]).map(painted);
+      const copyFits = [...h1.querySelectorAll<HTMLElement>(':scope > [data-for]')].filter(ready).every(el => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+          if (!node.textContent?.trim() || !ready(node.parentElement!)) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const r of range.getClientRects()) {
+            if (r.width && (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1)) return false;
+          }
+        }
+        return true;
+      });
+      const dl = hero.querySelector('a[data-download]')!;
+      const d = dl.getBoundingClientRect();
+      const controls = [...hero.querySelectorAll('.intro label,.action-bar :is(a,button)')].filter(ready);
+      const controlsHit = controls.every(el => {
+        const r = el.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+        return x < 0 || x >= innerWidth || y < 0 || y >= innerHeight || el.contains(document.elementFromPoint(x,y));
+      });
+      const img = hero.querySelector<HTMLImageElement>('.opening img.wallpaper');
+      const art = img && ready(img) ? {
+        src:img.currentSrc, position:getComputedStyle(img).objectPosition, fit:getComputedStyle(img).objectFit,
+        transform:getComputedStyle(img).transform, ready:img.closest<HTMLElement>('.scene')?.dataset.ready ?? '',
+      } : null;
+      frames.push({
+        t:performance.now() - mark, stage:stageStyle?.visibility === 'visible',
+        pointer:stageStyle?.pointerEvents ?? '', inert:!!stage?.inert && stage.getAttribute('aria-hidden') === 'true',
+        belowCopy:!stageStyle || (Number(stageStyle.zIndex) <= Number(getComputedStyle(hero,'::after').zIndex) &&
+          Number(stageStyle.zIndex) < Number(getComputedStyle(h1).zIndex)),
+        type, opacity:Number(getComputedStyle(h1).opacity), text, motion,
+        pose:hero.querySelector<HTMLElement>('figure[data-home-opening]')?.dataset.openingPose ?? '',
+        movie:{
+          beat:stage?.dataset.cinemaBeat ?? '',
+          contact:Number(getComputedStyle(stage?.querySelector('[data-cinema-contact]') ?? hero).opacity) * Number(!!stage),
+          answer:(() => {
+            const el = stage?.querySelector<HTMLImageElement>('img[data-cinema-answer-layer]');
+            if (!el) return null;
+            const css = getComputedStyle(el);
+            return { src:el.currentSrc, ready:el.complete && el.naturalWidth > 0,
+              crop:css.objectPosition, box:bounds(el), clip:css.clipPath };
+          })(),
+        },
+        posture:[...hero.querySelectorAll<HTMLElement>(
+          'h1,.lead,.intro label,[data-download],#availability,figcaption,.opening .wallpaper,.opening .launcher span',
+        )].filter(ready).map(el => ({ key:el.className || el.tagName,
+          box:el.tagName === 'H1' ? [el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight] : bounds(el) })),
+        copyFits, controlsHit, downloadVisible:d.left >= 0 && d.right <= innerWidth + 1 &&
+          d.top >= 0 && d.bottom <= innerHeight + 1 && ready(dl), art,
+      });
+      if (interrupting && !fired && (!requiresArt || stageStyle?.visibility === 'visible') && type &&
+          motion.some(run => run.sx < .986 || Math.abs(run.x) > 8)) {
+        fired = true;
+        void (Reflect.get(window, '__openingFocusCue') as () => Promise<void>)();
+      }
+      if (live && !raf) raf = requestAnimationFrame(() => { raf = 0; sample(); });
+    };
+    new MutationObserver(sample).observe(document, {subtree:true, childList:true, attributes:true, attributeFilter:['data-anime-type']});
+  }, { sceneStartKey,typeStartKey,interrupting:!!interrupt,requiresArt });
+}
+
+const openingStarts = (page: Page) => page.evaluate(keys =>
+  keys.map(key => Number(sessionStorage.getItem(key))), [sceneStartKey,typeStartKey]);
+const openingFrames = (page: Page) => page.evaluate(() => Reflect.get(window,'__openingFrames') as OpeningFrame[]);
+async function noOpening(page: Page) {
+  await expect(page.locator('[data-gsap-cinema="opening"],h1[data-anime-type="opening"],h1 [data-anime-run]')).toHaveCount(0);
 }
 
 test('A01 A08: six opening frames keep layout, controls and art fixed; focus settles once', async ({ page }, info) => {
@@ -720,58 +845,141 @@ test('A01 A08: six opening frames keep layout, controls and art fixed; focus set
   await page.setViewportSize({ width, height });
   const os = width <= 760 ? 'windows' : 'android';
   const lang = width <= 1023 ? 'vi' : 'en';
-  const ids = Object.keys(entrance);
-  await pauseEffects(page, ids);
-  await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: lang === 'vi' ? 'dark' : 'light' });
-  await open(page, lang, os);
+  const colorScheme = lang === 'vi' ? 'dark' : 'light';
+  await observeOpening(page);
+  await page.emulateMedia({ reducedMotion:'no-preference', colorScheme });
+  await open(page,lang,os);
   await layoutReady(page);
-  const timing = await page.evaluate(() => Object.fromEntries((window as OpeningProbe).openingEffects.map(a => {
-    const e = a.effect as KeyframeEffect;
-    const t = e.getTiming();
-    return [a.id, [t.delay, t.duration, e.target?.tagName, e.pseudoElement ?? null]];
-  })));
-  expect(timing).toEqual({ [field]: [...entrance[field], 'SECTION', '::before'], [headingCue]: [...entrance[headingCue], 'H1', null] });
-  const starts = await effectCounts(page, ids);
-  for (const id of ids) expect(starts[id]).toBe(1);
+  const illustrated = openingPair.has(os);
+  await expect.poll(() => openingStarts(page)).toEqual([Number(illustrated),1]);
+  await expect.poll(async () => (await openingFrames(page)).some(f => !f.stage && !f.type)).toBe(true);
+  await noOpening(page);
+  await inspect(page,os);
   const still = await posture(page);
-  const frames: Array<Awaited<ReturnType<typeof openingPaint>>> = [];
-  for (const time of [0, 40, 200, 458, 660, 880]) await test.step(time + 'ms', async () => {
-    await seek(page, ids, time);
-    await layoutReady(page);
-    await inspect(page, os);
-    samePosture(await posture(page), still);
-    const state = await openingPaint(page);
+  const history = await openingFrames(page);
+  const last = history.at(-1)!;
+  const visible = history.filter(f => f.stage && f.movie.answer?.ready);
+  let frames: OpeningFrame[];
+  if (illustrated) {
+    expect(visible.length).toBeGreaterThan(10);
+    const nearest = (t:number) => visible.reduce((a,b) => Math.abs(a.t - t) <= Math.abs(b.t - t) ? a : b);
+    frames = [visible[0],nearest(125),nearest(270),nearest(453),nearest(650),last];
+    expect(new Set(frames.map(f => f.t)).size).toBe(6);
+    expect(frames.map(f => f.t)).toEqual(frames.map(f => f.t).sort((a,b)=>a-b));
+    expect(Math.abs(frames[3].t - 453)).toBeLessThan(70);
+    expect(last.t).toBeGreaterThanOrEqual(845);
+    expect(last.t).toBeLessThanOrEqual(1080);
+    const half = visible.find(f => f.movie.beat === 'answer' &&
+      (parseFloat(f.movie.answer!.clip.slice(7)) || 0) >= 18)!;
+    const warm = visible.find(f => f.movie.beat === 'hand' && f.movie.contact > .4)!;
+    const rest = visible.find(f => f.movie.beat === 'rest' && f.movie.answer!.clip === 'none')!;
+    expect([!!warm,!!half,!!rest]).toEqual([true,true,true]);
+    expect(warm.t).toBeLessThan(half.t);
+    expect(half.t).toBeLessThan(rest.t);
+    const response = await page.locator(home + ' img.wallpaper').getAttribute('data-cinema-answer-' + os);
+    const href = new URL(response!,page.url()).href;
+    expect(visible.every(f => f.movie.answer!.src === href &&
+      f.movie.answer!.src !== f.art!.src && f.movie.answer!.crop === f.art!.position)).toBe(true);
+    expect(last.pose).toBe('awake');
+    const look = page.locator(home + ' [data-home-opening]');
+    await expect(look.locator('img.wallpaper')).toHaveAttribute('alt',dictionary[lang][answerKey(os)]);
+    await expect(look.locator('img[data-cinema-retained=awake]')).toHaveAttribute('aria-hidden','true');
+    await expect(look.locator('img[data-cinema-retained=awake]')).toHaveAttribute('alt','');
+  } else {
+    frames = history.filter(f => f.type).slice(0,5).concat(last);
+    expect(frames).toHaveLength(6);
+    expect(history.some(f => f.stage || !!f.pose || f.movie.answer)).toBe(false);
+    await expect(page.locator(home + ' [data-cinema-retained]')).toHaveCount(0);
+  }
+  const title = dictionary[lang][os === 'android' ? 'phase.androidTitle' : 'phase.windowsTitle'];
+  expect(history.some(f => f.type && f.motion.some(r => r.sx < .94 || Math.abs(r.x) >= 12))).toBe(true);
+  expect(last.motion.every(r => r.x === 0 && r.y === 0 && r.sx === 1)).toBe(true);
+  expect(last.art?.ready ?? '').toBe(eligible.has(os) ? os : '');
+  for (const [index, state] of frames.entries()) await test.step('native frame ' + (index + 1), async () => {
     expect(state.opacity).toBe(1);
-    expect(state.y).toBeGreaterThanOrEqual(0);
-    expect(state.y).toBeLessThanOrEqual(22);
-    frames.push(state);
-    await expect(page.locator(download)).toBeInViewport();
+    expect(state.text).toBe(title);
+    expect(state.motion.every(r => r.opacity === 1 && Math.abs(r.y) <= 22)).toBe(true);
+    if (state.stage) {
+      expect(state.pointer).toBe('none');
+      expect(state.inert && state.belowCopy).toBe(true);
+    }
+    expect(state.art).toEqual(last.art);
+    samePosture(state.posture,still);
+    expect(state.copyFits && state.controlsHit && state.downloadVisible).toBe(true);
   });
-  const [first, titleStart, , diagonal, titleEnd, fieldEnd] = frames;
-  expect(first.vertices).toBe(4);
-  expect(diagonal.vertices).toBe(4);
-  expect(first.spread).toBeGreaterThan(25);
-  expect(diagonal.firstX - first.firstX, 'the diagonal sweeps ≥30% of the stage').toBeGreaterThanOrEqual(30);
-  expect(first.pointer).toBe('none');
-  expect(titleStart.scaleX).toBeCloseTo(.92, 2);
-  expect(diagonal.scaleX).toBeGreaterThan(titleStart.scaleX + .03);
-  expect(titleEnd.scaleX).toBe(1);
-  expect(fieldEnd.spread).toBe(0);
-  await seek(page, ids, 200);
-  await at(page, os).focus();
-  await noActiveEffects(page, ids);
-  await expect(at(page, os)).toBeFocused();
-  await page.keyboard.press('Tab');
-  await focusRing(page, download);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await layoutReady(page);
-  const rest = await openingPaint(page);
-  expect([rest.scaleX, rest.y]).toEqual([1, 0]);
-  expect(rest.hidden).toBe(true);
-  samePosture(await posture(page), still);
-  expect(await effectCounts(page, ids)).toEqual(starts);
+
+  // Independent cold document: trusted Tab afterwards checks the native
+  // ring. The observer asks Playwright to focus a real radio mid-flight.
+  const focusPage = await page.context().newPage();
+  try {
+    await focusPage.setViewportSize({width,height});
+    await focusPage.emulateMedia({reducedMotion:'no-preference',colorScheme});
+    let interrupted = false;
+    await observeOpening(focusPage, async () => {
+      await at(focusPage,os).focus();
+      interrupted = true;
+    }, illustrated);
+    await open(focusPage,lang,os);
+    await expect.poll(() => interrupted).toBe(true);
+    await noOpening(focusPage);
+    await expect(at(focusPage,os)).toBeFocused();
+    await focusPage.keyboard.press('Tab');
+    await focusRing(focusPage,download);
+    await focusPage.emulateMedia({reducedMotion:'reduce'});
+    await expect(focusPage.locator('html')).toHaveAttribute('data-motion','reduce');
+    await layoutReady(focusPage);
+    await noOpening(focusPage);
+    await expect(focusPage.locator(home + ' [data-cinema-retained]')).toHaveCount(0);
+    await expect(focusPage.locator(home + ' img.wallpaper')).toHaveAttribute('alt',dictionary[lang]['phase.dozing']);
+    samePosture(await posture(focusPage),still);
+    await focusPage.emulateMedia({reducedMotion:'no-preference'});
+    await layoutReady(focusPage);
+    await noOpening(focusPage);
+    expect(await openingStarts(focusPage)).toEqual([Number(illustrated),1]);
+  } finally {
+    await focusPage.close();
+  }
 });
 
+for (const fault of ['held','invalid'] as const) if (openingPair.has('android')) {
+  test('A11: a ' + fault + ' awake still cannot publish a late or false response', async ({ page }) => {
+    await page.setViewportSize({ width:390, height:844 });
+    await page.emulateMedia({ reducedMotion:'no-preference' });
+    let reached = 0;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const pattern = /\/_astro\/android_wallpaper_contact\.[\w-]{8}_[\w-]+\.webp$/;
+    await page.route(pattern, async route => {
+      reached++;
+      if (fault === 'invalid') {
+        await route.fulfill({ status:200, contentType:'image/webp', body:Buffer.from('not a valid image') });
+      } else {
+        await held;
+        // The browser can discard this exact network consumer when the
+        // admitted start window ends. A late response cannot paint.
+        await route.continue().catch(() => {});
+      }
+    });
+    try {
+      await observeOpening(page);
+      await open(page,'vi','android');
+      await expect.poll(() => reached).toBe(1);
+      const h1 = page.locator(home + ' h1');
+      await expect(h1).toHaveAccessibleName(vi['phase.androidTitle']);
+      await expect.poll(() => openingStarts(page)).toEqual([0,1]);
+      release();
+      await noOpening(page);
+      await layoutReady(page);
+      const still = page.locator(home + ' figure[data-home-opening]');
+      await expect(still).toHaveAttribute('data-ready','android');
+      await expect(still).not.toHaveAttribute('data-opening-pose','awake');
+      await expect(still.locator('[data-cinema-retained], [data-cinema-answer-layer]')).toHaveCount(0);
+      await expect(still.locator('img.wallpaper')).toHaveAttribute('alt',vi['phase.dozing']);
+      await expect(page.locator(download)).toHaveAttribute('href',url('vi','android'));
+      expect(await openingStarts(page)).toEqual([0,1]);
+    } finally { release(); }
+  });
+}
 
 async function noCuts(page: Page) {
   await expect(page.locator('.outgoing,.match-seam')).toHaveCount(0);
@@ -1000,14 +1208,14 @@ test('A11: match planes retire at 180ms or earlier on focus, reduce, hide and re
   await page.setViewportSize(viewport(size));
   const lang = size[0] <= 1023 ? 'vi' : 'en';
   const initial = size[0] <= 760 ? 'windows' : 'android';
-  const ids = Object.keys(entrance);
   const audit = watchRequests(page);
-  await pauseEffects(page, [...ids, ...cuts]);
+  await observeOpening(page);
+  await pauseEffects(page, cuts);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page, lang, initial);
   await layoutReady(page);
-  const entranceStarts = await effectCounts(page, ids);
-  for (const id of ids) expect(entranceStarts[id]).toBe(1);
+  await expect.poll(() => openingStarts(page)).toEqual([Number(openingPair.has(initial)),1]);
+  const entranceStarts = await openingStarts(page);
 
   let os: OS = initial;
   const change = async () => {
@@ -1021,7 +1229,7 @@ test('A11: match planes retire at 180ms or earlier on focus, reduce, hide and re
     await at(page, previous).focus();
     await page.keyboard.press(os === 'windows' ? 'ArrowRight' : 'ArrowLeft');
     await selected(page, lang, os);
-    await noActiveEffects(page, ids);
+    await noOpening(page);
     if (eligible.size === 2) {
       await cutGeometry(page, previous, os, original);
       const timing = await page.evaluate(cuts =>
@@ -1076,7 +1284,8 @@ test('A11: match planes retire at 180ms or earlier on focus, reduce, hide and re
   await layoutReady(page);
   await noCuts(page);
   samePosture(await posture(page), beforeRestore);
-  expect(await effectCounts(page, ids)).toEqual(entranceStarts);
+  await noOpening(page);
+  expect(await openingStarts(page)).toEqual(entranceStarts);
 
   await page.locator(download).click();
   await expect(page).toHaveURL(url(lang, os));
@@ -1084,22 +1293,22 @@ test('A11: match planes retire at 180ms or earlier on focus, reduce, hide and re
   await page.goBack();
   await selected(page, lang, os);
   await noCuts(page);
-  expect(await effectCounts(page, ids)).toEqual(entranceStarts);
+  await noOpening(page);
+  expect(await openingStarts(page)).toEqual(entranceStarts);
   await audit();
 });
 
 test('A01: stricter saved motion preference prevents opening replay', async ({ page }, info) => {
   await page.setViewportSize(viewport(views(info)[0]));
-  const ids = Object.keys(entrance);
-  await pauseEffects(page, ids);
+  await observeOpening(page);
   await page.addInitScript(() => localStorage.setItem('vixie.reduce', 'true'));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page, 'vi', 'windows');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
-  expect(Object.values(await effectCounts(page, ids))).toEqual(ids.map(() => 0));
-  await noActiveEffects(page, ids);
+  await noOpening(page);
   await layoutReady(page);
   await inspect(page, 'windows');
+  expect(await openingStarts(page)).toEqual([0,0]);
 });
 
 

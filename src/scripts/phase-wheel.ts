@@ -6,7 +6,7 @@ interface PhaseWheelOptions {
   sheet: HTMLDialogElement
 }
 
-function keepNative(event: WheelEvent) {
+function keepNative(event: Event) {
   for (const node of event.composedPath()) {
     if (!(node instanceof HTMLElement) || node === document.documentElement || node === document.body) continue
     if (node.isContentEditable || node.matches(
@@ -29,6 +29,9 @@ export function installPhaseWheel({ motion, sheet }: PhaseWheelOptions) {
   let wheelTime = 1
   let parked = false
   let unavailable = false
+  const navigation = window.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  let historyWheel = navigation?.type === 'back_forward'
+  let homeIntent: KeyboardEvent | undefined
 
   const available = () => !signal.aborted && !parked && !document.hidden && !motion.matches
   const eligible = () => available() && !sheet.open && (window.visualViewport?.scale ?? 1) === 1
@@ -101,6 +104,14 @@ export function installPhaseWheel({ motion, sheet }: PhaseWheelOptions) {
             cancel()
             return false
           }
+          const afterHome = homeIntent?.eventPhase === Event.NONE && !homeIntent.defaultPrevented
+          homeIntent = undefined
+          if (historyWheel || afterHome) {
+            // Do not swallow the first wheel while scroll ownership returns from native navigation.
+            historyWheel = false
+            cancel()
+            return false
+          }
           if (lenis && movedNatively(lenis)) cancel()
           if (frame === undefined) {
             lastFrameAt = window.performance.now()
@@ -118,15 +129,30 @@ export function installPhaseWheel({ motion, sheet }: PhaseWheelOptions) {
 
   // Yield before native focus, key, pointer, touch and navigation defaults.
   const capture = { capture: true, passive: true, signal }
-  for (const type of ['keydown', 'pointerdown', 'touchstart', 'focusin', 'click', 'input']) {
+  document.addEventListener('keydown', event => {
+    cancel()
+    if (event.repeat && event.key === 'Home') return
+    homeIntent = event.key === 'Home' && event.isTrusted && !event.defaultPrevented && !event.isComposing &&
+      !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && window.scrollY > 0 &&
+      document.designMode !== 'on' && !sheet.open && !keepNative(event) ? event : undefined
+  }, capture)
+  for (const type of ['pointerdown', 'touchstart', 'focusin', 'click', 'input']) {
     document.addEventListener(type, cancel, capture)
   }
-  for (const type of ['hashchange', 'popstate', 'resize']) {
+  for (const type of ['hashchange', 'resize']) {
     window.addEventListener(type, cancel, { signal })
   }
+  window.addEventListener('popstate', event => {
+    if (event.isTrusted) historyWheel = true
+    cancel()
+  }, { signal })
   window.visualViewport?.addEventListener('resize', cancel, { passive: true, signal })
   window.addEventListener('pagehide', () => { parked = true; sync() }, { signal })
-  window.addEventListener('pageshow', () => { parked = false; sync() }, { signal })
+  window.addEventListener('pageshow', event => {
+    if (event.isTrusted && event.persisted) historyWheel = true
+    parked = false
+    sync()
+  }, { signal })
   document.addEventListener('visibilitychange', sync, { signal })
   motion.addEventListener('change', sync, { signal })
   sync()

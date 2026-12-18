@@ -110,14 +110,74 @@ const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload
   </section>}
   {page==='404'&&<section class="utility message error-recovery" data-motion-owner="A19"
     data-error-document={lang} data-error-kind={androidError?'android':'unknown'}>
+    {rootError && <script is:inline define:vars={{
+      viUnknown:copy('vi').t('notFound'), viAndroid:copy('vi').t('androidMissing'),
+      viAndroidReason:copy('vi').t('androidMissingBody'), viSkip:copy('vi').t('skip'),
+      viHelpLabel:copy('vi').t('help'), viHelp:copy('vi').link.help, enHelp:copy('en').link.help,
+    }}>
+      // The same static bilingual shell can answer a genuinely missing URL.
+      // Move the already-authored native recovery group into real DOM order
+      // before paint, not CSS order or a wait for the optional shell fetch.
+      const recovery = document.currentScript?.parentElement
+      if (recovery && /^\/vi(?:\/|$)/.test(location.pathname)) {
+        const android = /^\/vi\/docs\/android(?:\/|$)/.test(location.pathname)
+        const title = android ? viAndroid : viUnknown
+        document.title = title + ' | VixieAI'
+        document.documentElement.lang = 'vi'
+        recovery.setAttribute('data-recovery-local-heading', android ? 'vi-android' : 'vi-generic')
+        const localizeChrome = () => {
+          const skip = document.body.querySelector(':scope > a.skip[href="#main"]')
+          if (skip && skip.textContent !== viSkip) skip.textContent = viSkip
+          for (const area of document.body.querySelectorAll(':scope > header.site-nav,:scope > dialog#sheet,:scope > footer#site_footer')) {
+            if (area.lang !== 'en') area.lang = 'en'
+            if (area.matches('footer')) continue
+            for (const link of area.querySelectorAll('a[href^="' + enHelp + '"]')) {
+              const url = new URL(link.href, location.origin)
+              if (url.origin !== location.origin || url.pathname !== enHelp) continue
+              const label = [...link.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+              if (!label) continue
+              const os = document.documentElement.dataset.os
+              if (os === 'windows' || os === 'android') url.searchParams.set('platform',os)
+              url.pathname = viHelp
+              label.textContent = viHelpLabel
+              link.lang = 'vi'
+              link.setAttribute('href', url.pathname + url.search + url.hash)
+            }
+          }
+        }
+        const localize = () => {
+          if (!recovery.isConnected || !document.body.hasAttribute('data-root-error')) return
+          const heading = recovery.querySelector(':scope > h1')
+          if (heading) {
+            if (heading.lang !== 'vi') heading.lang = 'vi'
+            if (heading.textContent !== title) heading.textContent = title
+          }
+          const primary = recovery.querySelector(':scope > .error-reason[lang="vi"]')
+          const alternative = recovery.querySelector(':scope > .error-reason[lang="en"]')
+          const alternativeLabel = alternative?.querySelector('[data-recovery-alt-heading]')
+          if (alternativeLabel?.hidden) alternativeLabel.hidden = false
+          const reason = primary?.querySelector('[data-error-reason]')
+          if (android && reason && reason.textContent !== viAndroidReason) reason.textContent = viAndroidReason
+          if (primary && alternative && (alternative.compareDocumentPosition(primary) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+              !alternative.contains(document.activeElement) && !primary.contains(document.activeElement)) alternative.before(primary)
+          localizeChrome()
+        }
+        const parser = new MutationObserver(localize)
+        parser.observe(recovery,{childList:true,subtree:true,characterData:true})
+        parser.observe(document.body,{childList:true})
+        localize()
+        document.addEventListener('DOMContentLoaded', () => { localize(); parser.disconnect() }, {once:true})
+      }
+    </script>}
     <h1>{title}</h1>
     {errorLocales.map(locale => {
       const {t:message,link:exit}=copy(locale)
       return <div class="error-reason" lang={locale}>
         {locale!==lang && <h2>{message('notFound')}</h2>}
+        {rootError && locale==='en' && <h2 data-recovery-alt-heading hidden>{copy('vi').otherName}</h2>}
         <p data-error-reason>{message(androidError?'androidMissingBody':'missing')}</p>
         <div class="release-actions">
-          <a class="secondary" href={exit.help}>{message('openHelp')}<Icon name="arrow-right"/></a>
+          <a class="secondary" href={exit.help}><span data-recovery-affordance>{message('openHelp')}<Icon name="arrow-right"/></span></a>
           <a class="secondary" href={exit.home}>{message('back')}</a>
           <a class="secondary" data-download href={exit.download}>{message('download')}</a>
         </div>

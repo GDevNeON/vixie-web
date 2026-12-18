@@ -78,8 +78,8 @@ const phaseMedia = {
               // Do not compile the optional client processor, or its path
               // contracts, into a default or deployment-shaped build.
               if (id === '\0' + previewId) return review && !options?.ssr
-                ? "export { playback } from '/src/scripts/playback.ts';"
-                : 'export function playback() { return () => {}; }';
+                ? "export { playback } from '/src/scripts/playback.ts'; export { approvedCinemaSource } from '/src/scripts/review-cinema-policy.ts';"
+                : 'export function playback() { return () => {}; } export function approvedCinemaSource() { return false; }';
               if (id !== '\0' + mediaId) return;
               if (!options?.ssr) throw new Error('The media catalog is server-only.');
               return selectedMedia();
@@ -97,6 +97,7 @@ const phaseMedia = {
         }
         declare module 'virtual:vixie-preview' {
           export function playback(settle: (img: HTMLImageElement) => void): () => void;
+          export function approvedCinemaSource(source: URL, origin: string, os: 'android' | 'windows', use: 'opening' | 'response' | 'response-before'): boolean;
         }`
       });
     }
@@ -109,7 +110,7 @@ function publicTree() {
   const root = fileURLToPath(new URL('.', import.meta.url));
   const files = [
     'favicon.ico', 'favicon.svg', 'release-news.json',
-    'licenses/fluent-color.txt', 'licenses/lucide.txt',
+    'licenses/fluent-color.txt', 'licenses/lucide.txt', 'licenses/animejs.txt',
     'fonts/ibm-plex-sans-OFL.txt', 'fonts/ibm-plex-mono-OFL.txt',
     ...['latin', 'vietnamese'].flatMap(script => [
       `fonts/ibm-plex-mono-${script}-400-normal.woff2`,

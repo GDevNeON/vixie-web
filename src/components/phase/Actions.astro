@@ -28,5 +28,22 @@ const downloadCurrent=Astro.url.pathname.replace(/\/+$/,'')===link.download.spli
 </div>
 
 <style>
-  .action-bar a[aria-current="page"] { text-decoration:underline 2px currentColor; }
+  /* Stay within the button's existing padding at compact sizes. */
+  .action-bar a[aria-current="page"] { position:relative; font-weight:600; }
+  .action-bar a[aria-current="page"]::before {
+    content:"";
+    position:absolute;
+    inline-size:3px;
+    block-size:3px;
+    inset-inline-end:3px;
+    inset-block-start:3px;
+    border-radius:50%;
+    background:currentColor;
+  }
+  @media (forced-colors:active) {
+    .action-bar a[aria-current="page"]::before {
+      forced-color-adjust:none;
+      background:LinkText;
+    }
+  }
 </style>

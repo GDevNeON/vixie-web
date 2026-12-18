@@ -21,26 +21,5 @@
   }
 }
 
-/* Keep the mast's underline and ink feedback, not its pressed rectangle. */
-.site-nav--persistent .mast a.logo:active {
-  box-shadow: none;
-  color: var(--color-accent-text);
-}
-
-.site-nav--persistent .mast a.logo:active:not(:focus-visible),
-.site-nav--persistent .mast a.logo[data-mast-pointer] {
-  outline: none;
-  box-shadow: none;
-}
-
-/* Pointer-down on an already focused link can leave :focus-visible set. */
-.site-nav--persistent .mast a.logo:focus-visible:not([data-mast-pointer]) {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: var(--space-1);
-}
-
-@media (forced-colors: active) {
-  .site-nav--persistent .mast a.logo:focus-visible:not([data-mast-pointer]) {
-    outline-color: Highlight;
-  }
-}
+/* The wordmark follows the shared input-modality focus policy. */
+.site-nav--persistent .mast a.logo:active { color:var(--color-accent-text); }

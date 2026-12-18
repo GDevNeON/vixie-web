@@ -1,0 +1,64 @@
+/* Only live Anime type runs use these transforms. The printed text and
+   native control geometry remain the default, not an animated end frame. */
+[data-anime-run] {
+  display:inline-block;
+  white-space:nowrap;
+  vertical-align:baseline;
+}
+:is([data-anime-type],[data-anime-run]) {
+  translate:var(--vixie-type-x,0px) var(--vixie-type-y,0px);
+  scale:var(--vixie-type-sx,1) var(--vixie-type-sy,1);
+  transform-origin:center;
+}
+[data-anime-type^="utility"],
+[data-anime-type^="reading-"] { transform-origin:left center; }
+[data-anime-type="utility-troubleshooting"] { transform-origin:left top; }
+[data-anime-type="reading-step-4"] { transform-origin:left bottom; }
+[data-page="docs"] [data-anime-type="utility"][data-anime-profile="wide"] { transform-origin:center; }
+[data-anime-type="reading-step-4"][data-anime-profile] { transform-origin:left center; }
+
+:root:is([data-motion=reduce],[data-owner-motion-quiet]) :is([data-anime-type],[data-anime-run]) {
+  translate:none!important;
+  scale:none!important;
+}
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  :is([data-anime-type],[data-anime-run]) { translate:none!important;scale:none!important; }
+}
+
+/* Keep the recovery link's ink together without changing its native hitbox. */
+[data-page="404"] .error-recovery a.secondary > [data-recovery-affordance] {
+  display:inline-flex;
+  align-items:center;
+  column-gap:var(--space-4);
+  min-inline-size:0;
+  max-inline-size:100%;
+}
+[data-page="404"] .error-recovery a.secondary > [data-recovery-affordance][data-recovery-affordance-active] {
+  translate:var(--vixie-recovery-x,0px) var(--vixie-recovery-y,0px);
+}
+:root:is([data-motion=reduce],[data-owner-motion-quiet])
+  [data-page="404"] .error-recovery [data-recovery-affordance-active] { translate:none!important; }
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  [data-page="404"] .error-recovery [data-recovery-affordance-active] { translate:none!important; }
+}
+/* The known generic VI title already names the bilingual fallback. Only its
+   identical subordinate heading is redundant; both sets of exits stay. */
+body[data-root-error] .error-recovery[data-recovery-local-heading="vi-generic"] > .error-reason[lang="vi"] > h2 { display:none; }
+
+/* Only the chosen recovery reason travels; its paragraph remains in flow. */
+[data-page="404"] .error-recovery p[data-error-reason][data-recovery-reason-active] {
+  translate:var(--vixie-reason-x,0px) var(--vixie-reason-y,0px);
+  scale:var(--vixie-reason-sx,1) 1;
+  transform-origin:left center;
+}
+:root:is([data-motion=reduce],[data-owner-motion-quiet])
+  [data-page="404"] .error-recovery p[data-recovery-reason-active] {
+  translate:none!important;
+  scale:none!important;
+}
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  [data-page="404"] .error-recovery p[data-recovery-reason-active] {
+    translate:none!important;
+    scale:none!important;
+  }
+}

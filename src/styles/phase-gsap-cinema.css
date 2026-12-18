@@ -1,0 +1,57 @@
+/* Live print geometry only. JS mounts these layers for one bounded beat;
+   their absence is the final still. Neither copies content nor gates it. */
+.phase-gsap-cinema {
+  position:absolute;
+  inset:0;
+  z-index:1;
+  overflow:hidden;
+  overflow:clip;
+  pointer-events:none;
+  user-select:none;
+  visibility:hidden;
+}
+#wallpaper_intro.hero-wallpaper figure[data-home-opening] > .art > [data-gsap-cinema="opening"] {
+  /* Between the existing bitmap and launcher, with the static scrim above. */
+  z-index:-1;
+}
+[data-gsap-cinema="opening"] > [data-cinema-answer-layer] {
+  position:absolute;
+  inset:0;
+  display:block;
+  inline-size:100%;
+  block-size:100%;
+  object-fit:cover;
+  clip-path:circle(0);
+}
+[data-gsap-cinema="opening"] > [data-cinema-contact] {
+  position:absolute;
+  inline-size:clamp(140px,40%,340px);
+  aspect-ratio:1.6;
+  translate:-50% -50%;
+  opacity:0;
+  background:radial-gradient(ellipse closest-side,
+    rgb(255 249 207 / .88) 0%,rgb(255 210 144 / .63) 29%,
+    rgb(255 189 113 / .25) 58%,transparent 100%);
+}
+[data-gsap-cinema="opening"] > canvas[data-cinema-shot] {
+  position:absolute;
+  display:block;
+  opacity:0;
+}
+#wallpaper_intro.hero-wallpaper > canvas[data-cinema-matte="windows"] {
+  /* Only admitted outside the photograph and clear of foreground ink. */
+  position:absolute;
+  z-index:2;
+  display:block;
+  opacity:0;
+  pointer-events:none;
+  user-select:none;
+}
+:root[data-motion=reduce] .phase-gsap-cinema,
+:root[data-motion=reduce] #wallpaper_intro > canvas[data-cinema-matte="windows"],
+:root[data-owner-motion-quiet] .phase-gsap-cinema,
+:root[data-owner-motion-quiet] #wallpaper_intro > canvas[data-cinema-matte="windows"] { display:none; }
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  .phase-gsap-cinema,
+  #wallpaper_intro > canvas[data-cinema-matte="windows"] { display:none; }
+}

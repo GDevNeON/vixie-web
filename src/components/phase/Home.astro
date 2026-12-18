@@ -50,7 +50,13 @@ const hasResponse = review && platforms.some(os =>
 </section>
 <section id="companion_response">
   <h2>{t('response')}</h2>
-  <div class="moments" data-motion-owner="A13">
+  {hasResponse && <figure class="response-film" data-response-film data-motion-owner="A13" aria-labelledby="response-film-label">
+    <figcaption id="response-film-label" class="label" data-motion-owner="A13">{t('responseIllustration')}</figcaption>
+    <div data-response-film-window data-motion-owner="A13">
+      <p class="label" data-response-film-note data-motion-owner="A13">{t('responseIllustrationStatic')}</p>
+    </div>
+  </figure>}
+  <div class="moments" data-motion-owner="A13" data-cinema-response-label={hasResponse ? t('responseIllustration') : undefined}>
     {moments.map((kind,i)=><article data-order={i} class="moment" data-motion-owner="A13">
       <Scene lang={lang} kind={kind}/>
       <div class="caption" data-motion-owner="A13">

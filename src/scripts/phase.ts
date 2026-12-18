@@ -1,8 +1,8 @@
 import {releases} from './releases'
 import {ease,installReferenceReveals,motion as reduced} from './reveals'
-import {installBoldMotion} from './phase-bold-motion'
+import {installCinematicMotion} from './phase-bold-motion'
 import {installPhaseWheel} from './phase-wheel'
-import {playback} from 'virtual:vixie-preview'
+import {approvedCinemaSource,playback} from 'virtual:vixie-preview'
 import {devices, type Platform} from '../components/phase/content'
 
 const root=document.documentElement
@@ -83,7 +83,6 @@ if (errorRoot && localePrefix && (localePrefix === 'vi' || missingAndroid)) awai
 const recovery = document.body.dataset.page === '404'
 const phone=matchMedia('(max-width:760px)')
 const mast=document.querySelector<HTMLElement>('.site-nav--persistent')
-const mastLogo=mast?.querySelector<HTMLAnchorElement>('.mast a.logo')
 const theme=matchMedia('(prefers-color-scheme:dark)')
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
 const slot=document.querySelector<HTMLElement>('.action-slot')!
@@ -495,6 +494,26 @@ function requestPictures(os:Platform){
     else void swapPicture(img,os,version)
   }
 }
+function primeResponseAnswer(os: Platform, compact: boolean) {
+  if (root.dataset.os !== os || reduced.matches || document.hidden ||
+      matchMedia('(forced-colors: active)').matches) return
+  const group = document.querySelector('#companion_response > .moments')
+  const beforeScene = group?.querySelector<HTMLElement>('figure.contact_before')
+  const before = beforeScene?.querySelector<HTMLImageElement>('img.wallpaper:not(.outgoing)')
+  const scene = group?.querySelector<HTMLElement>('figure.contact_after')
+  const image = scene?.querySelector<HTMLImageElement>('img.wallpaper:not(.outgoing)')
+  const beforeSource = before?.dataset[os], source = image?.dataset[os]
+  if (!beforeScene || !before || !beforeSource || !scene || !image || !source) return
+  if (!approvedCinemaSource(new URL(source,location.href),location.origin,os,'response') ||
+      (compact && !approvedCinemaSource(new URL(beforeSource,location.href),location.origin,os,'response-before'))) return
+  const advance = (figure:HTMLElement, poster:HTMLImageElement) => {
+    if (figure.dataset.pending !== os || decoding.has(poster)) return
+    pictureObserver?.unobserve(figure)
+    void swapPicture(poster,os,generation)
+  }
+  if (compact) advance(beforeScene,before)
+  advance(scene,image)
+}
 function select(os:Platform,manual=false){
   root.dataset.os=os
   groups.forEach(input=>input.checked=input.value===os)
@@ -542,9 +561,6 @@ function ordinaryViewport() {
   return !view || (view.scale === 1 && Math.abs(view.height - innerHeight) <= 1 && Math.abs(view.offsetTop) <= 1)
 }
 document.addEventListener('keydown', event => {
-  if (event.isTrusted && !event.ctrlKey && !event.altKey && !event.metaKey &&
-      !['Control','Alt','Meta','Shift'].includes(event.key) && mastLogo?.hasAttribute('data-mast-pointer') &&
-      !mastLogo.matches(':active')) mastLogo.removeAttribute('data-mast-pointer')
   clearEndArrival()
   if (event.key !== 'End' || !event.isTrusted || event.defaultPrevented || event.repeat ||
       event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !phone.matches ||
@@ -577,14 +593,8 @@ function finishEndArrival() {
   scrollTo({ top: bottom, behavior: 'instant' })
   return true
 }
-mastLogo?.addEventListener('blur', () => mastLogo.removeAttribute('data-mast-pointer'))
 document.addEventListener('pointerdown', event => {
   clearEndArrival()
-  // Chromium can retain :focus-visible when a keyboard-focused link is
-  // pressed again with the mouse. Render this brand halo for keyboard only.
-  if (event.isTrusted && event.button === 0 && event.target instanceof Node && mastLogo?.contains(event.target)) {
-    mastLogo.setAttribute('data-mast-pointer','')
-  }
   if (!(event.target instanceof Element) || !event.target.closest('.action-bar,.mast .utilities')) lastAction = null
 }, { capture:true })
 document.addEventListener('wheel', clearEndArrival, { capture:true, passive:true })
@@ -828,7 +838,7 @@ if (!recovery && transient.some(key => arrival.searchParams.has(key))) {
   history.replaceState(history.state, '', arrival)
   setLinks(current())
 }
-installBoldMotion(earlyChoice || !!origin)
+installCinematicMotion(earlyChoice || !!origin, document, primeResponseAnswer)
 wheel = installPhaseWheel({ motion:reduced, sheet })
 if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
   const indexes = field('expanded')?.split(',') ?? []

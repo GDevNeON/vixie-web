@@ -29,7 +29,7 @@ const dictionaries = { en, vi };
 const locales = Object.keys(dictionaries);
 const safeStatic = [
   'favicon.ico', 'favicon.svg', 'release-news.json',
-  'licenses/lucide.txt', 'licenses/fluent-color.txt',
+  'licenses/lucide.txt', 'licenses/fluent-color.txt', 'licenses/animejs.txt',
   'fonts/ibm-plex-sans-OFL.txt', 'fonts/ibm-plex-mono-OFL.txt',
   ...['latin', 'vietnamese'].flatMap(subset =>
     ['sans-400', 'sans-600', 'mono-400'].map(face => {
@@ -81,7 +81,7 @@ async function expectedArt() {
 
 // Icon.astro emits percent-encoded Lucide masks and Fluent app glyphs.
 // Only these exact decoded bytes from the locked packages can be inlined.
-const previewIcons = new Set(['image-down', 'square', 'play', 'rotate-cw', 'undo-2']);
+const previewIcons = new Set(['image-down', 'square', 'play', 'rotate-cw', 'undo-2', 'arrow-left']);
 function iconCatalog() {
   const result = new Map();
   function add(set, name) {
@@ -129,6 +129,27 @@ function normalize(text) {
     .replace(/&(?:quot|apos|amp);/g, ' ').normalize('NFC');
 }
 
+function readGsapNotices() {
+  const dependency = join(root, 'node_modules', 'gsap');
+  const { version } = JSON.parse(readFileSync(join(dependency, 'package.json'), 'utf8'));
+  assert.equal(version, '3.15.0', 'Review changed GSAP distribution notices before scanning');
+  return ['gsap-core.js', 'CSSPlugin.js'].map(file => {
+    const notice = readFileSync(join(dependency, file), 'utf8').match(/\/\*![\s\S]{1,1200}?\*\//)?.[0];
+    assert(notice?.includes('https://gsap.com/standard-license'), 'Missing pinned vendor notice: ' + file);
+    return notice;
+  });
+}
+
+function animationReferenceText(name, text) {
+  if (!/^_astro\/phase-gsap-cinema\.[\w-]{8}\.js$/.test(name)) return text;
+  const canonical = value => value.replace(/\s+/g, ' ');
+  const matchedNotices = new Set(readGsapNotices().map(canonical));
+  // Preserve the notices in the browser bundle. Only exclude exact text
+  // from the URL-reference check; all other scanner checks see every byte.
+  return text.replace(/\/\*![\s\S]{1,1200}?\*\//g, part => matchedNotices.has(canonical(part)) ? '' : part)
+    .replace(/" not found\. https:\/\/gsap\.com"/g, '" not found."');
+}
+
 function checkText(name, raw, audit) {
   const fail = why => { throw new Error(name + ': ' + why); };
   // Strip only positively identified icons before checking any other data URLs.
@@ -147,7 +168,7 @@ function checkText(name, raw, audit) {
   if (/\.(?:glb|gltf|vrm|fbx|moc3|model3\.json|wasm|webm|mov|mp4|m4v|ogv|apk|aab|exe|msi|msix|zip|gif|png|jpe?g|avif|psd)\b|(?:["'\/])[\w./-]+\.(?:map|astro|tsx?|dart)(?=["'#?\s<>])/i.test(text))
     fail('unapproved source, media or installer URL');
   if (!name.startsWith('licenses/') && !name.endsWith('-OFL.txt')) {
-    for (const [, host] of text.matchAll(/https?:\/\/([^/"'\s()<>]+)/gi)) {
+    for (const [, host] of animationReferenceText(name, text).matchAll(/https?:\/\/([^/"'\s()<>]+)/gi)) {
       if (!['localhost:4321', 'phase-01.invalid', 'schema.org', 'www.w3.org', 'react.dev', 'tailwindcss.com'].includes(host))
         fail('unexpected external reference');
     }
@@ -532,6 +553,9 @@ function selfTest(onDisk = false) {
   const preview = lucide.icons.play;
   const size = preview.width ?? lucide.width ?? 24;
   const previewSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size + '">' + preview.body + '</svg>';
+  const back = lucide.icons['arrow-left'];
+  const backSize = back.width ?? lucide.width ?? 24;
+  const backSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + backSize + ' ' + backSize + '">' + back.body + '</svg>';
   const fixtures = [
     ['control', 'index.html', '<!doctype html><html lang="en"><body>VixieAI</body></html>'],
     ['private file only', 'private-screen.png', 'synthetic', /Unexpected output/],
@@ -542,10 +566,18 @@ function selfTest(onDisk = false) {
     ['inline screenshot', 'index.html', '<img src="data:image/png;base64,iVBORw0KGgo=">', /inline data/],
     ['inline SVG not in catalog', 'index.html', '<img src="data:image/svg+xml,%3Csvg%2F%3E">', /unlisted inline SVG/],
     ['review preview icon', 'index.html', '<img src="data:image/svg+xml,' + encodeURIComponent(previewSvg) + '">', /review-only preview icon/],
+    ['private article Back glyph', 'index.html', '<img src="data:image/svg+xml,' + encodeURIComponent(backSvg) + '">', /review-only preview icon/],
     ['altered favicon', 'favicon.ico', 'synthetic', /Static content altered/],
     ['draft installer', 'index.html', '<a href="/download/app.apk">Download</a>', /installer URL/],
   ];
   const passed = routeSelfTest();
+  const gsapChunk = '_astro/phase-gsap-cinema.q11proof.js';
+  const [gsapCore, gsapCss] = readGsapNotices();
+  fixtures.push(
+    ['pinned animation notices', gsapChunk, gsapCore + '\n' + gsapCss + '\n" not found. https://gsap.com";'],
+    ['vendor origin request is not a notice', gsapChunk, gsapCore + '\nfetch("https://gsap.com/unapproved")', /external reference/],
+    ['animation notice in unrelated chunk', '_astro/wrong.q11proof.js', gsapCore, /external reference/],
+  );
   try {
     for (const [label, name, input, rejection] of fixtures) {
       const audit = { review: false, inline: new Map(), digests: {}, files: new Set([name]) };
