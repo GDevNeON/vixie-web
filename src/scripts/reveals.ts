@@ -83,7 +83,7 @@ const registry = {
   A02: '.skip, .plain-nav, .plain-nav a',
   A03: '.site-nav, .mast, .mast .logo, .mast .logo .wordmark',
   A04: '.action-bar .dock-language, .action-bar .dock-menu, .dock-menu .glyph, .mast .nav-links a, .utilities a, .utilities button, .utilities .glyph',
-  A06: '#sheet, .sheet-body, .sheet-top, #menu-title, #sheet [data-close], #sheet nav, #sheet nav a, #sheet .sheet-actions',
+  A06: '#sheet, .sheet-body, .sheet-top, #menu-title, #sheet [data-close], #sheet nav, #sheet nav a',
   A07: '#sheet .appearance, #sheet .appearance :is(label, input, legend, .glyph)',
   A05: '.action-slot, .action-bar, .action-bar > a[data-download], .action-bar .primary .glyph, .action-bar .comparison-link, .comparison-link .glyph',
   A08: `.hero h1, .hero h1 > span[data-for], .hero .lead, :is(${edgeSelector}) :is(h2, h3, p):not(.label)`,

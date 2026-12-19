@@ -84,7 +84,7 @@ const recovery = document.body.dataset.page === '404'
 const phone=matchMedia('(max-width:760px)')
 const mast=document.querySelector<HTMLElement>('.site-nav--persistent')
 const compactDock = matchMedia('(max-width:760px) and (max-height:480px)')
-// Clip the paint only. The mast keeps its space for focus and anchor offsets.
+// Honor the full scroll gesture in either direction before revealing the mast.
 if (mast) {
   let previous = scrollY
   let settle = 0
@@ -92,18 +92,26 @@ if (mast) {
     clearTimeout(settle)
     mast.removeAttribute('data-away')
   }
+  const afterScroll = () => {
+    if (root.hasAttribute('data-phase-wheel')) {
+      settle = window.setTimeout(afterScroll, 80)
+      return
+    }
+    settle = window.setTimeout(show, 620)
+  }
   addEventListener('scroll', () => {
     const y = Math.max(0, scrollY)
-    const down = y > previous
+    if (y === previous) return
     previous = y
-    if (!down || y < 4 || compactDock.matches || mast.matches(':has(:focus-visible)') ||
+    if (compactDock.matches || reduced.matches || mast.matches(':has(:focus-visible)') ||
         document.querySelector('#sheet[open]')) return show()
-    mast.setAttribute('data-away', '')
+    if (!mast.hasAttribute('data-away')) mast.setAttribute('data-away', '')
     clearTimeout(settle)
-    settle = window.setTimeout(show, 205)
+    afterScroll()
   }, { passive:true })
   mast.addEventListener('focusin', show)
-  addEventListener('pageshow', show)
+  reduced.addEventListener('change', show)
+  addEventListener('pageshow', () => { previous = scrollY; show() })
 }
 const theme=matchMedia('(prefers-color-scheme:dark)')
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
@@ -723,7 +731,8 @@ function clearBottom(target: HTMLElement, shifted = false) {
   else if (shifted && rect.top < 8) scrollBy(0, Math.floor(rect.top - 8))
 }
 reduced.addEventListener('jump', cancelFeedback)
-addEventListener('scroll', () => scheduleDock(), { passive:true })
+// Only the compact bottom bar changes position as the document scrolls.
+addEventListener('scroll', () => { if (compactDock.matches) scheduleDock() }, { passive:true })
 addEventListener('resize', () => { clearEndArrival(); scheduleDock(true) })
 window.visualViewport?.addEventListener('resize', () => {
   if (!ordinaryViewport()) clearEndArrival()
@@ -755,8 +764,6 @@ const sections = all<HTMLElement>('main section[id],main li[id],main #releases')
 const lines = all<HTMLElement>('.reading :is(h2,p)[id]')
 const destinations = new Map([main, ...sections, ...lines].map(el => [el.id, el]))
 const origin = languages.find(link => link.id === field('resume'))
-const rememberedMenu = origin?.id === 'sheet-language'
-  ? openers.find(trigger => trigger.id === field('menu')) : undefined
 let lastLine: HTMLElement | undefined
 let readingFrame = 0
 function trackReading() {
@@ -817,10 +824,6 @@ for (const link of languages) {
     if (parent && parent !== block) url.searchParams.set('parent', parent.id)
     const expanded = disclosures.flatMap((el, i) => el.open ? [i] : [])
     if (expanded.length) url.searchParams.set('expanded', expanded.join(','))
-    if (link.id === 'sheet-language' && sheet.open) {
-      url.searchParams.set('menu', opener.id)
-      url.searchParams.set('offset', String(Math.max(0, Math.round(sheet.scrollTop))))
-    }
     remember('locale', link.lang)
     location.assign(url)
   })
@@ -840,7 +843,7 @@ if (!recovery && transient.some(key => arrival.searchParams.has(key))) {
 }
 installPrintMotion(!!origin)
 wheel = installPhaseWheel({ motion:reduced, sheet })
-if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
+if (!recovery && origin) {
   const indexes = field('expanded')?.split(',') ?? []
   if (indexes.length <= disclosures.length && indexes.every((value,i) =>
       /^(0|[1-9]\d?)$/.test(value) && disclosures[+value] && (!i || +indexes[i-1] < +value))) {
@@ -853,17 +856,11 @@ if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
       trackReading()
     }
     dock()
-    const trigger = rememberedMenu && (visible(rememberedMenu) ? rememberedMenu : openers.find(visible))
-    if (trigger) {
-      showMenu(trigger, false)
-      const offset = field('offset') ?? ''
-      if (/^(0|[1-9]\d{0,4})$/.test(offset) && +offset <= 16384) sheet.scrollTop = +offset
-    }
     const control = visible(origin!) ? origin : languages.find(visible)
     if (control) {
       const rect = control.getBoundingClientRect()
       const top = mast?.contains(control) ? 0 : mastBottom()
-      if (trigger || (rect.top >= top && rect.bottom <= innerHeight)) {
+      if (rect.top >= top && rect.bottom <= innerHeight) {
         control.focus({ preventScroll:true })
         // Native fragment traversal and focus restoration can finish on
         // different turns. Reclaim only a blank focus handoff, never a
@@ -874,21 +871,14 @@ if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
         document.addEventListener('pointerdown', cancel, options)
         document.addEventListener('keydown', cancel, options)
         window.addEventListener('pagehide', cancel, options)
-        const hadSheet = !!trigger
         requestAnimationFrame(() => requestAnimationFrame(() => {
           const active = document.activeElement
-          if (!handoff.signal.aborted && sheet.open === hadSheet && visible(control) &&
+          if (!handoff.signal.aborted && !sheet.open && visible(control) &&
               (active === document.body || active === root || active === destination)) {
             control.focus({ preventScroll:true })
           }
           cancel()
         }))
-        if (trigger) {
-          const top = sheet.querySelector<HTMLElement>('.sheet-top')!.getBoundingClientRect().bottom
-          const bottom = sheet.getBoundingClientRect().bottom
-          if (rect.bottom > bottom - 6) sheet.scrollTop += Math.ceil(rect.bottom - bottom + 6)
-          else if (rect.top < top + 6) sheet.scrollTop -= Math.ceil(top + 6 - rect.top)
-        }
       } else if (destination) {
         // An offscreen footer must not steal the newly translated first line.
         if (!destination.hasAttribute('tabindex')) {

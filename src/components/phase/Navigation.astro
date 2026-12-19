@@ -6,9 +6,7 @@ import Actions from './Actions.astro'
 import {copy,type Locale} from './content'
 interface Props {lang:Locale;home:boolean}
 const {lang,home}=Astro.props
-const {t,link,other,otherName,nav}=copy(lang)
-const target=Astro.url.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+other)
-const languageHref = /^\/404(?:\.html)?\/?$/.test(target) ? '/' + other + '/404/' : target
+const {t,link,nav}=copy(lang)
 const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_comparison':link[key]
 const pagePath=Astro.url.pathname.replace(/\/+$/,'')
 const currentPage=(key:'home'|'try'|'help'|'explore'|'download') =>
@@ -65,12 +63,6 @@ const sheetGroups=[
       </label>
       <p class="label" id="motion-hint" data-motion-owner="A07">{t('reduceHint')}</p>
     </fieldset>
-    <div class="sheet-actions" data-motion-owner="A06">
-      <a id="sheet-download" class="primary" data-motion-owner="A05" data-download href={link.download}
-        aria-current={currentPage('download')}><Icon name="download"/>{t('download')}</a>
-      <a id="sheet-language" class="lang-switch" data-motion-owner="A04" data-language
-        lang={other} hreflang={other} href={languageHref}><Icon name="globe"/>{otherName}</a>
-    </div>
   </div>
 </dialog>
 
@@ -84,8 +76,7 @@ const sheetGroups=[
   .sheet-body a[aria-current="page"] {
     font-weight:600;
   }
-  :is(.mast .logo,.sheet-body a)[aria-current="page"] { position:relative; }
-  :is(.mast .logo,.nav-links a,.sheet-body a)[aria-current="page"]::before {
+  .nav-links a[aria-current="page"]::before {
     content:"";
     flex:none;
     inline-size:5px;
@@ -93,26 +84,8 @@ const sheetGroups=[
     border-radius:50%;
     background:currentColor;
   }
-  .mast .logo[aria-current="page"]::before {
-    position:absolute;
-    inset-inline-end:calc(-1 * var(--space-2));
-    inset-block-start:calc(50% - 2.5px);
-  }
-  .sheet-task-list a[aria-current="page"] { padding-inline-start:var(--space-4); }
-  .sheet-task-list a[aria-current="page"]::before {
-    position:absolute;
-    inset-inline-start:var(--space-1);
-    inset-block-start:calc(50% - 2.5px);
-  }
-  #sheet-download[aria-current="page"]::before {
-    position:absolute;
-    inline-size:3px;
-    block-size:3px;
-    inset-inline-end:3px;
-    inset-block-start:3px;
-  }
   @media (forced-colors:active) {
-    :is(.mast .logo,.nav-links a,.sheet-body a)[aria-current="page"]::before {
+    .nav-links a[aria-current="page"]::before {
       forced-color-adjust:none;
       background:LinkText;
     }

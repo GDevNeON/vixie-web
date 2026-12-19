@@ -1,3 +1,4 @@
+import { rise } from './print-rise'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { approvedCinemaSource } from 'virtual:vixie-preview'
@@ -12,9 +13,9 @@ const all = <T extends Element = HTMLElement>(selector: string, base: ParentNode
   Array.from(base.querySelectorAll<T>(selector))
 const ink = 'var(--plate)'
 type Pen = {
-  draw: (p: number) => void
+  draw: (p: number, erase?: number) => void
   remove: () => void
-  finish?: () => void
+  duration?: number
 }
 const interactive = 'a,button,label,summary'
 const finePrint = 'p,figcaption,h3,legend:not(.sr-only),.label:not(span span),[data-news-list] li,dt,dd'
@@ -72,6 +73,8 @@ export function installPrintMotion(resuming: boolean) {
   const head = document.querySelector<HTMLElement>('.site-nav')
   const live = new Map<Element, Animation>()
   const drawing = new Map<Element, () => void>()
+  const replays = new Map<Element, () => void>()
+  const copy = 'p,figcaption,h3:not(.caption h3),.subtitle'
   let reading: gsap.core.Tween | undefined
   // Keep the live DOM intact while indexing graphemes for the spot ink and its contrast shade.
   function inkRun(node: HTMLElement) {
@@ -131,35 +134,75 @@ export function installPrintMotion(resuming: boolean) {
     (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type !== 'back_forward'
   gsap.registerPlugin(ScrollTrigger)
 
-  function play(node: Element, keyframes: Keyframe[], duration: number, delay = 0) {
+  function play(node: Element, keyframes: Keyframe[], duration: number, delay = 0, replay = false) {
     if (muted() || document.hidden || !node.animate) return
-    live.get(node)?.cancel()
-    const a = node.animate(keyframes, {
+    const active = live.get(node)
+    if (replay && active?.id === 'ink-exit') return
+    const options: KeyframeAnimationOptions = {
       duration,
       delay,
       easing: 'cubic-bezier(.62,0,.16,1)',
       fill: 'backwards',
-    })
+    }
+    if (replay) {
+      // Trim from the beginning of the stroke while its tip stays in place.
+      const length = Number(keyframes[0].strokeDasharray)
+      const visible =
+        length && active ? clamp(1 - parseFloat(getComputedStyle(node).strokeDashoffset) / length) : 1
+      const span = length * visible
+      const exit: Keyframe[] = length
+        ? [
+            {
+              strokeDasharray: span + ' ' + 2 * length,
+              strokeDashoffset: '0',
+              stroke: getComputedStyle(node).stroke,
+            },
+            { strokeDasharray: '0 ' + 2 * length, strokeDashoffset: String(-span), visibility: 'hidden' },
+          ]
+        : [{ clipPath: 'inset(0 0 0 0)' }, { clipPath: 'inset(0 0 0 100%)' }]
+      active?.cancel()
+      const out = node.animate(exit, { ...options, duration: 380, fill: 'both', id: 'ink-exit' })
+      live.set(node, out)
+      out.onfinish = () => {
+        if (live.get(node) !== out) return
+        out.cancel()
+        live.delete(node)
+        play(node, keyframes, duration, delay)
+      }
+      out.oncancel = () => {
+        if (live.get(node) === out) live.delete(node)
+      }
+      return
+    }
+    active?.cancel()
+    const a = node.animate(keyframes, options)
     live.set(node, a)
     a.onfinish = a.oncancel = () => {
       if (live.get(node) === a) live.delete(node)
     }
   }
-  function revealLine(line: SVGPathElement, i: number) {
+  function revealLine(line: SVGPathElement, i: number, replay = false) {
     play(
       line,
       [
-        { strokeDasharray: '1', strokeDashoffset: i % 2 ? '1' : '-1' },
+        { strokeDasharray: '1', strokeDashoffset: '1' },
         { strokeDasharray: '1', strokeDashoffset: '0' },
       ],
       1560,
       i * 35,
+      replay,
     )
   }
   for (const study of all<SVGSVGElement>('.time-study')) {
-    study.addEventListener('pointerenter', () => all<SVGPathElement>('path', study).forEach(revealLine))
+    study.addEventListener('pointerenter', () =>
+      all<SVGPathElement>('path', study).forEach((line, i) => revealLine(line, i, true)),
+    )
   }
-  function reveal(node: Element, delay = 0) {
+  function reveal(node: Element, delay = 0, replay = false) {
+    if (node instanceof HTMLElement && node.matches(copy)) {
+      print(node, () => rise(node), 1, replay, delay)
+      return
+    }
     if (node.matches('.ink-glyph')) {
       all<SVGGeometryElement>('path,circle,rect,line,polyline,ellipse', node).forEach((stroke, i) => {
         const length = stroke.getTotalLength() + 1
@@ -185,6 +228,7 @@ export function installPrintMotion(resuming: boolean) {
           ],
           780,
           delay + i * 118,
+          replay,
         )
       })
       return
@@ -222,7 +266,7 @@ export function installPrintMotion(resuming: boolean) {
       all('.glyph', node).forEach((icon, i) => reveal(icon, Math.min(delay, 360) + i * 90))
       return
     }
-    if (node.matches('p,figcaption,.hint,dd,dt,li')) {
+    if (node.matches('.hint,dd,dt,li')) {
       const maskImage =
         'linear-gradient(112deg,#000 0% calc(var(--ink-edge) - 15%), transparent calc(var(--ink-edge) - 15%) calc(var(--ink-edge) - 12%),#000 calc(var(--ink-edge) - 12%) calc(var(--ink-edge) - 5%),transparent calc(var(--ink-edge) - 5%) calc(var(--ink-edge) - 3%), #000 calc(var(--ink-edge) - 3%) var(--ink-edge),transparent var(--ink-edge))'
       play(
@@ -233,6 +277,7 @@ export function installPrintMotion(resuming: boolean) {
         ],
         1370,
         delay,
+        replay,
       )
       return
     }
@@ -242,40 +287,74 @@ export function installPrintMotion(resuming: boolean) {
       (icon ? aperture : cut).map((clipPath) => ({ clipPath })),
       icon ? 720 : 1040,
       delay,
+      replay,
     )
   }
-  function print(node: Element, create: () => Pen | undefined, duration: number) {
+  function print(node: Element, create: () => Pen | undefined, duration: number, replay = false, delay = 0) {
     if (muted() || document.hidden) return
+    if (replay && replays.has(node)) {
+      replays.get(node)!()
+      return
+    }
     drawing.get(node)?.()
     const pen = create()
     if (!pen) {
-      reveal(node)
+      if (!node.matches(copy)) reveal(node, 0, replay)
       return
     }
-    pen.draw(0)
-    const clock = { t: 0 }
-    const end = () => {
-      if (pen.finish) pen.finish()
-      else pen.remove()
-      drawing.delete(node)
-    }
-    const tween = gsap.to(clock, {
-      t: 1,
-      duration,
-      ease: 'sine.inOut',
-      onUpdate: () => pen.draw(clock.t),
-      onComplete: end,
-    })
-    drawing.set(node, () => {
+    const { draw, remove } = pen
+    const clock = { t: replay ? 1 : 0 }
+    const seconds = pen.duration ?? duration
+    const ease = pen.duration ? 'none' : 'sine.inOut'
+    let tween: gsap.core.Tween
+    let clearing = false
+    function end() {
       tween.kill()
-      end()
-    })
+      remove()
+      drawing.delete(node)
+      replays.delete(node)
+    }
+    function write() {
+      clearing = false
+      tween = gsap.to(clock, {
+        t: 1,
+        delay: delay / 1000,
+        duration: seconds,
+        ease,
+        onUpdate: () => draw(clock.t),
+        onComplete: end,
+      })
+    }
+    function clearInk() {
+      if (clearing) return
+      tween?.kill()
+      delay = 0
+      if (clock.t === 0) return write()
+      clearing = true
+      const exit = { progress: 0 }
+      tween = gsap.to(exit, {
+        progress: clock.t,
+        duration: Math.max(0.24, clock.t * seconds * 0.52),
+        ease: 'power1.inOut',
+        onUpdate: () => draw(clock.t, exit.progress),
+        onComplete: () => {
+          clock.t = 0
+          draw(0)
+          write()
+        },
+      })
+    }
+    drawing.set(node, end)
+    replays.set(node, clearInk)
+    draw(clock.t)
+    if (replay) clearInk()
+    else write()
   }
   function heading(el: HTMLElement) {
     print(el, () => trace(el), el.matches('h1') ? 3.15 : 2.15)
   }
-  function mark(el: SVGSVGElement) {
-    print(el, () => wordmark(el), el.closest('.signature') ? 3.3 : 1.65)
+  function mark(el: SVGSVGElement, replay = false) {
+    print(el, () => wordmark(el), el.closest('.signature') ? 3.3 : 1.65, replay)
   }
   function scene(el: HTMLElement) {
     print(el, () => shutters(el), 1.85)
@@ -301,7 +380,8 @@ export function installPrintMotion(resuming: boolean) {
         )
           continue
         if (el.matches('h1,h2,.caption h3')) heading(el)
-        else if (el.matches('.time-study')) all<SVGPathElement>('path', el).forEach(revealLine)
+        else if (el.matches('.time-study'))
+          all<SVGPathElement>('path', el).forEach((line, i) => revealLine(line, i))
         else if (el.matches('section')) el.setAttribute('data-printed', '')
         else if (el.matches('.signature')) {
           const logo = el.querySelector<SVGSVGElement>('.wordmark')
@@ -347,25 +427,19 @@ export function installPrintMotion(resuming: boolean) {
   }
   function cueFilm() {
     if (!strip || !reel) return
-    const mast = head?.offsetHeight ?? 0
+    // The entire film fits in one panel. Crossing the panel edge starts
+    // its own clock, independent of the easing of the page.
     const cue = ScrollTrigger.create({
       trigger: strip,
-      start: 'top ' + (mast + 30),
-      end: 'bottom bottom',
+      start: 'top 72%',
+      end: 'bottom 28%',
       onEnter: () => runFilm(frame.position, 1),
       onLeave: () => runFilm(frame.position, 1, 5),
       onEnterBack: () => runFilm(frame.position, 0),
       onLeaveBack: () => runFilm(frame.position, 0, 5),
-      onUpdate(self) {
-        if (!self.isActive || reel.contains(document.activeElement)) return
-        const p = self.progress
-        // Catch up without seeking across the frames between two shots.
-        const lead = (p - frame.position) * self.direction
-        if (lead > 0.18) runFilm(frame.position, self.direction > 0 ? 1 : 0, 1 + lead * 4)
-      },
     })
     triggers.push(cue)
-    if (cue.isActive) runFilm(cue.progress, 1)
+    if (cue.isActive) runFilm(frame.position, 1)
     else runFilm(cue.progress, cue.progress)
   }
   let currentShot = -1
@@ -445,8 +519,6 @@ export function installPrintMotion(resuming: boolean) {
     const enabled = !muted()
     const mast = head?.offsetHeight ?? 0
     if (cover && hero && opening) {
-      const hold = enabled && hero.offsetHeight + mast <= innerHeight + 2
-      cover.toggleAttribute('data-hold', hold)
       if (enabled) {
         const morph = (end: number) => {
           fold?.kill()
@@ -507,7 +579,7 @@ export function installPrintMotion(resuming: boolean) {
     if (muted()) return
     if (wake || touched) prepareAnswer()
     requestAnimationFrame(() => ScrollTrigger.refresh())
-    for (const el of all('.caption h3')) drawing.get(el)?.()
+    for (const el of all('[data-rise],.caption h3')) drawing.get(el)?.()
     studies.refresh()
     for (const status of all('#availability,#cost-status p,[data-status]')) reveal(status)
     const title = hero?.querySelector('h1')
@@ -524,18 +596,43 @@ export function installPrintMotion(resuming: boolean) {
       if (label) all('.glyph,.hint', label).forEach((el, i) => reveal(el, i * 90))
     })
   })
+  // Scroll can move a title under an idle cursor, without a new hover gesture.
+  let lastScroll = -Infinity
+  window.addEventListener(
+    'scroll',
+    () => {
+      lastScroll = performance.now()
+    },
+    { passive: true },
+  )
   const respond = (e: Event) => {
+    if (e.type === 'pointerover' && performance.now() - lastScroll < 100) return
     if (muted() || !(e.target instanceof Element)) return
-    const el = e.target.closest<HTMLElement>(interactive + ',h1,h2,h3,p,figcaption,.signature')
+    if (e instanceof PointerEvent && e.pointerType === 'touch') return
+    const el = e.target.closest<HTMLElement>(
+      interactive + ',h1,h2,h3,p,figcaption,.signature,.subtitle,dt,dd,[data-news-list] li',
+    )
     if (!el || (e instanceof PointerEvent && e.relatedTarget instanceof Node && el.contains(e.relatedTarget)))
       return
-    live.get(el)?.cancel()
-    const logo = el.querySelector<SVGSVGElement>('.wordmark')
-    if (logo) {
-      mark(logo)
+    if (replays.has(el)) {
+      replays.get(el)!()
       return
     }
-    all('.glyph', el).forEach((icon) => reveal(icon))
+    const logo = el.querySelector<SVGSVGElement>('.wordmark')
+    if (logo) {
+      mark(logo, true)
+      return
+    }
+    if (el.matches('h1,h2,.caption h3')) {
+      print(el, () => trace(el), el.matches('h1') ? 3.15 : 2.15, true)
+      return
+    }
+    if (el.matches(copy + ',dd,dt,li')) {
+      reveal(el, 0, true)
+      return
+    }
+    all('.glyph', el).forEach((icon) => reveal(icon, 0, true))
+    for (const hint of all('.hint', el)) if (live.has(hint)) reveal(hint, 0, true)
     if (el.matches('p,figcaption,a,summary,button,label,h1,h2,h3') && !drawing.has(el)) {
       if (!inkRun(el))
         play(
@@ -605,7 +702,7 @@ export function installPrintMotion(resuming: boolean) {
     const logo = head?.querySelector<SVGSVGElement>('.wordmark')
     if (logo) mark(logo)
     all(
-      '.nav-links a,.inside .action-bar > *,.opening-context,.hero-copy .lead,.intro label,.hero-copy .action-bar > *',
+      '.nav-links a,.inside .action-bar > *,.opening-context,.hero-copy .lead,.hero-copy #availability,.intro label,.hero-copy .action-bar > *',
     ).forEach((el, i) => {
       if (el.offsetWidth) reveal(el, Math.min(i * 125, 1320))
     })

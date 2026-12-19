@@ -121,7 +121,7 @@ async function readingIds(page: Page) {
   }
 }
 
-test('L.overflow: translate middle reading position and restore the open sheet and its language focus', async ({ page }) => {
+test('L.overflow: translate middle reading position and switch locale from the dock', async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 320, height: 620 });
   await zoom(page);
@@ -141,15 +141,13 @@ test('L.overflow: translate middle reading position and restore the open sheet a
   const sheet = page.locator('#sheet:modal');
   await expect(sheet).toBeVisible();
   await expect(page.locator('#sheet-close')).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  const link = page.locator('#sheet-language');
-  await expect(link).toBeFocused();
-  const offset = await sheet.evaluate(el => el.scrollTop);
-  expect(offset).toBeGreaterThan(0);
+  await expect(sheet.locator('#sheet-language, #sheet-download')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  const link = page.locator('#actions-language');
   const outgoing = await switchTo(page, link, 'vi', route, 'windows', hash);
-  expect(outgoing.searchParams.get('resume')).toBe('sheet-language');
-  expect(outgoing.searchParams.get('menu')).toBe('actions-menu');
-  expect(outgoing.searchParams.get('offset')).toBe(String(Math.round(offset)));
+  expect(outgoing.searchParams.get('resume')).toBe('actions-language');
+  expect(outgoing.searchParams.has('menu')).toBe(false);
   expect(outgoing.searchParams.get('parent')).toBe(review ? 'part-2' : null);
   if (review) {
     await readingIds(page);
@@ -161,16 +159,9 @@ test('L.overflow: translate middle reading position and restore the open sheet a
     await expect(page.locator(section + ' details[open]')).toHaveCount(2);
     await expect(page.locator(section + ' summary').first()).toHaveText(vi['phase.previewHelp']);
   }
-  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveCount(0);
   await expect(link).toHaveAccessibleName(languages.en);
   await expect(link).toBeFocused();
-  await expect(link).toBeInViewport({ ratio: .99 });
-  await expect.poll(() => sheet.evaluate((el, offset) =>
-    Math.abs(el.scrollTop - Math.min(offset, el.scrollHeight - el.clientHeight)), offset)).toBeLessThanOrEqual(2);
-  if (review) await paragraphStart(page.locator(hash));
-  await page.keyboard.press('Escape');
-  await expect(sheet).toHaveCount(0);
-  await expect(opener).toBeFocused();
   if (review) await paragraphStart(page.locator(hash));
   await expect(page.locator(':is(.mast,.action-bar) [data-language]:visible')).toHaveCount(1);
   expect(await saved(page, 'locale')).toBe('vi');
@@ -394,7 +385,7 @@ test('L.error: denied preference writes still translate route, platform and disc
   expect(await saved(page, 'locale')).toBeNull();
 });
 
-test('L.long-text: destination names and real theme radios fit 320px at 200%', async ({ page }) => {
+test('L.long-text: menu actions are absent and localized theme radios fit 320px at 200%', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await zoom(page);
@@ -408,14 +399,14 @@ test('L.long-text: destination names and real theme radios fit 320px at 200%', a
   await expect(root).toHaveAttribute('data-motion', 'reduce');
 
   for (const lang of ['vi', 'en'] as const) {
-    const other = lang === 'vi' ? 'en' : 'vi';
-    const opener = page.locator('#actions-menu');
-    if (lang === 'vi') await opener.press('Enter');
+    if (lang === 'en') {
+      await page.keyboard.press('Escape');
+      await goto(page, '/en/docs/?platform=android');
+    }
+    await page.locator('#actions-menu').press('Enter');
     const modal = page.locator('#sheet:modal');
     await expect(modal).toBeVisible();
-    const switcher = modal.locator('#sheet-language');
-    await expect(switcher).toHaveText(languages[other]);
-    await expect(switcher).toHaveAccessibleName(languages[other]);
+    await expect(modal.locator('#sheet-language, #sheet-download')).toHaveCount(0);
     const choices = modal.getByRole('group', { name: copy[lang]['phase.appearance'] });
     for (const theme of ['system', 'light', 'dark'] as const) {
       const themeKey = { system: 'phase.system', light: 'phase.light', dark: 'phase.dark' } as const;
@@ -423,7 +414,7 @@ test('L.long-text: destination names and real theme radios fit 320px at 200%', a
       const radio = choices.getByRole('radio', { name, exact: true });
       const label = radio.locator('..');
       await expect(label).toHaveText(name);
-      for (const control of [label, switcher]) {
+      for (const control of [label]) {
         expect(await control.evaluate(el => {
           const rect = el.getBoundingClientRect();
           return rect.height >= 48 && rect.width >= 48 && rect.left >= 0 &&
@@ -439,11 +430,6 @@ test('L.long-text: destination names and real theme radios fit 320px at 200%', a
       else await expect(root).toHaveClass(/\bdark\b/);
     }
     expect(await saved(page, 'theme')).toBe('dark');
-    if (lang === 'vi') {
-      await switchTo(page, switcher, 'en', '/docs/', 'android');
-      await expect(modal.getByRole('radio', { name: en['phase.dark'], exact: true })).toBeChecked();
-      await expect(root).toHaveClass(/\bdark\b/);
-    }
   }
 
   const system = page.locator('#sheet:modal').getByRole('radio', { name: en['phase.system'], exact: true });
@@ -492,7 +478,7 @@ test('D-12/D-16: approved N05, N06, N17, P01 exact copy; D03 stays off Home', as
     .toHaveAttribute('href', /\/vi\/explore\/\?platform=windows#releases$/);
 });
 
-test('L.overflow: cold deep links keep the exact paragraph through a keyboard sheet switch', async ({ browser, baseURL }, info) => {
+test('L.overflow: cold deep links keep the exact paragraph through dock language switching', async ({ browser, baseURL }, info) => {
   test.setTimeout(60_000);
   const layouts = {
     'chromium-phone': { width: 320, height: 568, enlarged: true },
@@ -536,39 +522,32 @@ test('L.overflow: cold deep links keep the exact paragraph through a keyboard sh
           await expect(page.locator('#sheet-close')).toBeFocused();
           const preference = page.locator('#reduce-motion');
           await expect(preference).not.toBeChecked();
+          await expect(modal.locator('#sheet-language, #sheet-download')).toHaveCount(0);
           if (reduce) {
             await modal.locator('input[name=theme]:checked').focus();
             await page.keyboard.press('Tab');
             await expect(preference).toBeFocused();
             await page.keyboard.press('Space');
             await expect(preference).toBeChecked();
-            await page.keyboard.press('Tab');
-            await expect(page.locator('#sheet-download')).toBeFocused();
-            await page.keyboard.press('Tab');
           } else {
             await page.keyboard.press('Shift+Tab');
           }
-          const link = page.locator('#sheet-language');
-          await expect(link).toBeFocused();
+          await expect(preference).toBeFocused();
           {
             expect(Math.abs(await page.evaluate(() => scrollY) - initialScroll)).toBeLessThanOrEqual(1);
           }
           const effective = reduce ? 'reduce' : 'normal';
           await expect(page.locator('html')).toHaveAttribute('data-motion', effective);
-          const outgoing = await switchTo(page, link, other, route, 'windows', hash);
-          expect(outgoing.searchParams.get('menu')).toBe('actions-menu');
-          if (review) expect(outgoing.searchParams.get('parent')).toBe('part-2');
-          await expect(modal).toBeVisible();
-          await expect(opener).toHaveAttribute('aria-expanded', 'true');
-          await expect(link).toBeFocused();
-          await expect(link).toHaveAccessibleName(languages[lang]);
+          await page.keyboard.press('Escape');
+          await expect(modal).toHaveCount(0);
+          await expect(opener).toBeFocused();
+          const outgoing = await switchTo(page, page.locator('#actions-language'), other, route, 'windows', hash);
           if (reduce) await expect(preference).toBeChecked();
           else await expect(preference).not.toBeChecked();
           await expect(page.locator('html')).toHaveAttribute('data-motion', effective);
           expect(await saved(page, 'reduce')).toBe(reduce ? 'true' : null);
           expect(await saved(page, 'locale')).toBe(other);
-          await expect(page.locator('#sheet-download')).toHaveAttribute('href',
-            pathFor(other, '/download/') + '?platform=windows');
+          expect(outgoing.searchParams.get('platform')).toBe('windows');
           if (review) {
             await paragraphStart(subject);
             await expect(subject).toHaveText(copy[other][index === 0 ? 'phase.articlePathsBody' : 'phase.articlePreview']);

@@ -30,13 +30,13 @@
 @media (prefers-reduced-motion:no-preference) and (width > 760px), (prefers-reduced-motion:no-preference) and (height > 480px) {
   :root[data-motion="normal"] .site-nav--persistent {
     clip-path: polygon(0 0, 100% 0, 100% 102%, 0 102%);
-    transition: clip-path .32s cubic-bezier(.24,.8,.18,1);
+    transition: clip-path 1.1s cubic-bezier(.45,0,.18,1);
   }
   :root[data-motion="normal"] .site-nav--persistent[data-away] {
-    clip-path: polygon(0 -35%, 100% -35%, 100% -35%, 0 0);
-    transition-duration: .17s;
+    clip-path: polygon(0 0, 100% 0, 100% -12%, 0 0);
+    transition: clip-path .2s cubic-bezier(.4,0,.8,.25);
   }
-  :root[data-motion="normal"] .site-nav--persistent:focus-within { transition-duration: 0s; }
+  :root[data-motion="normal"] .site-nav--persistent:has(:focus-visible) { transition-duration: 0s; }
 }
 
 @media (max-width: 620px) and (min-height:481px) {

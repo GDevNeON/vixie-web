@@ -366,17 +366,15 @@ async function toVietnameseReading(page: Page) {
   const trigger = page.locator('#actions-menu');
   await trigger.press('Enter');
   await expect(page.locator(modal + ' #sheet-close')).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  const language = page.locator('#sheet-language');
-  await expect(language).toBeFocused();
+  await expect(page.locator(modal + ' #sheet-language, ' + modal + ' #sheet-download')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator(modal)).toHaveCount(0);
+  const language = page.locator('#actions-language');
   await expect(language).toHaveAccessibleName(languages.vi);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(url => url.pathname === '/vi' + reading &&
-    url.hash === hash && url.searchParams.get('platform') === 'windows' && !url.searchParams.has('resume'));
+    url.hash === hash && url.searchParams.get('platform') === 'windows');
   await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
-  await expect(page.locator(modal + ' #sheet-language')).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.locator(modal)).toHaveCount(0);
 }
 
 if (review) {

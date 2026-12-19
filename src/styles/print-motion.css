@@ -104,21 +104,25 @@ body[data-page] :is(h1, h2, h3) {
 body[data-page]
   #main
   > section:is(#companion_response, #device_comparison, #wallpaper_setup, #cost_and_download) {
-  padding-block: clamp(5rem, 14svh, 12rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  --panel-pad: clamp(32px, 5svh, 64px);
+  min-height: calc(var(--panel-height) + var(--panel-top, 0px));
+  padding-block: calc(var(--panel-top, 0px) + var(--panel-pad)) var(--panel-pad);
 }
 body[data-page]
   #main
   > section:is(#companion_response, #device_comparison, #wallpaper_setup, #cost_and_download)::before {
   width: 100%;
   height: 5px;
-  top: 1.5rem;
+  top: calc(var(--panel-top, 0px) + 1.5rem);
   background: var(--plate);
 }
 #main #companion_response > h2 {
   text-align: left;
-  max-width: 15ch;
-  margin: 0;
-  font-size: clamp(3rem, 7.8vw, 8.5rem);
+  margin: 0 0 3svh;
+  font-size: clamp(2.15rem, min(5.6vw, 8svh), 6rem);
 }
 .strip-meter {
   display: none;
@@ -135,19 +139,10 @@ body[data-page]
 .strip-run[data-track] {
   --ceiling: var(--persistent-mast-height, 0px);
   --available: calc(100svh - var(--ceiling) - var(--dock));
-  --travel: 265svh;
-}
-.strip-run[data-track]::after {
-  content: '';
-  display: block;
-  height: var(--travel);
 }
 .strip-run[data-track] .strip-stage {
-  position: sticky;
-  top: var(--ceiling);
   display: grid;
-  align-content: center;
-  min-height: var(--available);
+  grid-template-columns: minmax(0, 1fr);
   gap: 4svh;
 }
 #companion_response .strip-run[data-track] .moments {
@@ -175,7 +170,7 @@ body[data-page]
 }
 #companion_response .strip-run[data-track] .scene {
   grid-area: 1/1/3/2;
-  width: min(100%, calc(var(--available) * 1.06));
+  width: min(100%, calc(var(--available) * 0.79));
   justify-self: center;
 }
 #companion_response .strip-run[data-track] .caption {
@@ -214,9 +209,6 @@ body[data-page]
   clip-path: inset(0 var(--rest, 100%) 0 0);
 }
 @media (width <= 760px) {
-  .strip-run[data-track] {
-    --travel: 220svh;
-  }
   #companion_response .strip-run[data-track] .moment {
     display: flex;
     flex-direction: column;
@@ -224,7 +216,7 @@ body[data-page]
     gap: 1rem;
   }
   #companion_response .strip-run[data-track] .scene {
-    width: min(100%, 58svh);
+    width: min(100%, 47svh);
     margin-inline: auto;
   }
   #companion_response .strip-run[data-track] .caption p {
@@ -340,10 +332,6 @@ body[data-page]
   }
   body :is(h1, h2, h3) {
     mask-image: none !important;
-  }
-  .strip-run[data-track]::after,
-  .opening-reel[data-hold]::after {
-    display: none;
   }
   #companion_response .strip-run[data-track] .moments {
     display: block;
@@ -544,5 +532,179 @@ body[data-page] #main .utility {
   }
   to {
     clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  }
+}
+
+[data-rise-static] {
+  position: relative;
+}
+[data-rise] {
+  -webkit-text-fill-color: transparent;
+}
+.rise-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-text-fill-color: currentColor;
+}
+.rise-layer > span {
+  position: absolute;
+  overflow: clip;
+  white-space: pre;
+}
+.rise-layer > span > span {
+  display: block;
+}
+.rise-layer > span > span::before {
+  content: attr(data-copy);
+}
+
+/* The mast occupies the remainder of each screen. Long translated text
+   can grow beyond the minimum instead of being clipped. */
+:root {
+  --panel-height: calc(100dvh - var(--persistent-mast-height, 0px) - var(--dock, 0px));
+}
+@media screen {
+  /* A full page turn must put the previous panel entirely above the
+     screen, including when the sticky mast is clipped away. */
+  body[data-page='home'] {
+    --panel-top: var(--persistent-mast-height, 0px);
+  }
+  body[data-page='home'] .site-nav--persistent {
+    margin-block-end: calc(-1 * var(--panel-top));
+  }
+
+  body[data-page='home'] #site_footer {
+    padding-block-start: calc(var(--panel-top) + var(--space-section));
+    scroll-margin-block-start: 0;
+  }
+  main#main:has(> .opening-reel) > section[id] {
+    scroll-margin-block-start: 0;
+  }
+  #main #wallpaper_intro.hero-wallpaper {
+    /* Keep the canvas full bleed. Only the copy needs header clearance. */
+    min-height: calc(var(--panel-height) + var(--panel-top) - 1px);
+    padding-block-start: var(--panel-top);
+  }
+  #main > .utility {
+    min-height: var(--panel-height);
+  }
+  #main > .utility.help {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(min-content, calc(var(--panel-height) * 0.32)) minmax(
+        min-content,
+        calc(var(--panel-height) * 0.68)
+      );
+    grid-auto-rows: minmax(var(--panel-height), auto);
+  }
+  #main > .utility.help > h1 {
+    align-self: end;
+  }
+  #main > .utility.help > section {
+    width: min(100%, 60rem);
+    align-self: stretch;
+    margin-block: 0;
+    padding-block: 5svh;
+  }
+  #main #device_comparison .comparison [data-print] .art {
+    width: 100%;
+    max-width: none;
+    aspect-ratio: 3 / 2;
+  }
+  #main #device_comparison .comparison [data-print] figcaption {
+    width: 100%;
+  }
+  #main #device_comparison > .secondary {
+    justify-self: start;
+  }
+  #main #device_comparison .comparison {
+    margin-block: 2svh;
+    gap: clamp(12px, 2svh, 28px);
+  }
+  #main #device_comparison .comparison > figure {
+    width: min(100%, 38rem, calc(var(--panel-height) * 0.72));
+  }
+  #main #device_comparison > h2 {
+    margin: 0;
+    font-size: clamp(2rem, min(5vw, 7svh), 5rem);
+  }
+  #main #device_comparison > .lead {
+    margin-block: 1svh 0;
+  }
+  #main #cost_and_download h2 {
+    font-size: clamp(2.8rem, min(8vw, 11svh), 8.5rem);
+  }
+}
+@media screen and (width < 1024px) {
+  #main #device_comparison .comparison > figure {
+    width: min(100%, 44svh);
+  }
+  #main #device_comparison .comparison [data-print] .art {
+    aspect-ratio: auto;
+    height: clamp(120px, 21svh, 230px);
+  }
+  #main #device_comparison .compare label {
+    padding-block: 0.65rem;
+    min-height: 3.25rem;
+  }
+}
+@media screen and (height <= 680px), screen and (width < 761px) and (height <= 800px) {
+  body[data-page]
+    #main
+    > section:is(#companion_response, #device_comparison, #wallpaper_setup, #cost_and_download) {
+    --panel-pad: 32px;
+    padding-block-end: 10px;
+  }
+  #main #device_comparison .compare label {
+    padding-block: 8px;
+    min-height: 48px;
+  }
+  #main #device_comparison .comparison {
+    padding-top: 8px;
+    margin-block: 8px;
+  }
+  @media (width >= 1024px) {
+    #main #device_comparison .comparison > figure {
+      width: min(100%, 38rem, max(13rem, (var(--panel-height) - 242px) * 1.5));
+    }
+  }
+  #main #device_comparison > .lead {
+    max-width: none;
+  }
+  #main #device_comparison .compare .hint {
+    line-height: 1.32;
+  }
+}
+@media screen and (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  :root[data-motion='normal']:not([data-panel-motion]):has(#main > .opening-reel) {
+    scroll-snap-type: y proximity;
+  }
+  :root[data-motion='normal'] #main:has(> .opening-reel) > :is(section[id], .opening-reel) {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    scroll-margin-block-start: 0;
+  }
+}
+
+/* The snap coordinates and the canvas never move with the navbar.
+   Share the released height between the two sides of the content. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root[data-motion='normal'] body[data-page='home'] {
+    --mast-lift: 0px;
+    --mast-timing: 1.1s cubic-bezier(.45,0,.18,1);
+  }
+  :root[data-motion='normal'] body[data-page='home']:has(> .site-nav[data-away]) {
+    --mast-lift: calc(-1 * var(--panel-top));
+    --mast-timing: .2s cubic-bezier(.4,0,.8,.25);
+  }
+  :root[data-motion='normal'] body[data-page='home'] #main > section::before {
+    translate: 0 var(--mast-lift);
+    transition: translate var(--mast-timing);
+  }
+  :root[data-motion='normal'] body[data-page='home'] #main :is(#wallpaper_intro .hero-copy, #companion_response > *, #device_comparison > *, #wallpaper_setup > *, #cost_and_download > *) {
+    translate: 0 calc(var(--mast-lift) / 2);
+    transition: translate var(--mast-timing);
   }
 }

@@ -198,15 +198,6 @@
   width: clamp(26px, 5vw, 58px);
   padding: 1%;
 }
-.opening-reel[data-hold]::after {
-  content: '';
-  display: block;
-  height: 74svh;
-}
-.opening-reel[data-hold] #wallpaper_intro {
-  position: sticky;
-  top: var(--persistent-mast-height, var(--mast-height));
-}
 @media (width <= 760px) {
   #wallpaper_intro.hero-wallpaper h1 {
     font-size: clamp(2rem, 10.1vw, 3.9rem);

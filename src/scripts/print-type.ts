@@ -4,6 +4,15 @@ const ns = 'http://www.w3.org/2000/svg'
 const clamp = (n: number) => Math.min(1, Math.max(0, n))
 const inks = ['var(--color-cyan)', 'var(--color-magenta)', 'currentColor']
 
+// A single dash spans the ink between the writing tip and the trailing cut.
+function strokeWindow(pen: SVGPathElement, length: number, tip: number, cut: number) {
+  const start = cut * cut * (3 - 2 * cut)
+  const end = tip * tip * (3 - 2 * tip)
+  pen.style.visibility = start >= end ? 'hidden' : ''
+  pen.style.strokeDasharray = Math.max(0, end - start) * length + ' ' + 2 * length
+  pen.style.strokeDashoffset = String(-start * length)
+}
+
 let serial = 0
 
 /** The browser typesets Plex, including ligatures, kerning and accents.
@@ -104,13 +113,11 @@ export function trace(node: HTMLElement) {
   document.body.append(layer)
   node.style.maskImage = 'url(#' + mask.id + ')'
   const length = letters.reduce((max, s) => Math.max(max, s.start + s.duration), 0)
-  function draw(progress: number) {
-    if (progress >= 1) return remove()
+  function draw(progress: number, erase = 0) {
     for (const { pen, start, duration } of letters) {
-      const p = clamp((progress * length - start) / duration)
-      if (p === 1 && pen.style.strokeDashoffset === '0') continue
-      pen.style.visibility = p === 0 ? 'hidden' : ''
-      pen.style.strokeDashoffset = String(1 - p * p * (3 - 2 * p))
+      const tip = clamp((progress * length - start) / duration)
+      const cut = clamp((erase * length - start) / duration)
+      strokeWindow(pen, 1, tip, cut)
     }
   }
   function remove() {
@@ -146,12 +153,11 @@ export function wordmark(svg: SVGSVGElement) {
     return start
   })
   time += ticks.at(-1)! * 0.45
-  function draw(progress: number) {
+  function draw(progress: number, erase = 0) {
     pens.forEach((pen, i) => {
       const p = clamp((progress * time - starts[i]) / ticks[i])
-      pen.style.visibility = p === 0 ? 'hidden' : ''
-      pen.style.strokeDasharray = String(lengths[i] + 1)
-      pen.style.strokeDashoffset = String((1 - p * p * (3 - 2 * p)) * (lengths[i] + 1))
+      const cut = clamp((erase * time - starts[i]) / ticks[i])
+      strokeWindow(pen, lengths[i] + 1, p, cut)
       pen.style.stroke = p < 0.65 ? inks[i % 2] : ''
     })
   }

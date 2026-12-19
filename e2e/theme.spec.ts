@@ -96,7 +96,7 @@ type Sample = {
 };
 
 function watchPaint() {
-  const targets = ['body', 'main h1', '.action-bar.docked', '#sheet', '#sheet .sheet-top', '#sheet-language', '#sheet-download'];
+  const targets = ['body', 'main h1', '.action-bar.docked', '#sheet', '#sheet .sheet-top'];
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;

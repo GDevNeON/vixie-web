@@ -1,11 +1,11 @@
 /* A04/A06: each shell link names and focuses itself. Icon movements never
    affect the name, target rectangle, dock inset, or native sheet trap. */
-:is(#sheet-close,#sheet-language,#actions-language,#actions-menu,#mast-language,#mast-menu,#footer-language)
+:is(#sheet-close,#actions-language,#actions-menu,#mast-language,#mast-menu,#footer-language)
   :where(.glyph) {
   transition:transform var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease);
   transform-origin:center;
 }
-:is(#sheet-close,#sheet-language,#actions-language,#actions-menu,#mast-language,#mast-menu,#footer-language):focus-visible
+:is(#sheet-close,#actions-language,#actions-menu,#mast-language,#mast-menu,#footer-language):focus-visible
   :where(.glyph) {
   color:var(--owner-action-key,var(--color-accent-text));
 }
@@ -15,7 +15,7 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   html:not([data-motion=reduce],[data-owner-motion-quiet])
-    :is(#sheet-language,#actions-language,#mast-language,#footer-language):focus-visible > .glyph {
+    :is(#actions-language,#mast-language,#footer-language):focus-visible > .glyph {
     transform:translateX(2px);
   }
   html:not([data-motion=reduce],[data-owner-motion-quiet])
@@ -23,7 +23,7 @@
     transform:translateY(-1px);
   }
   html:not([data-motion=reduce],[data-owner-motion-quiet])
-    :is(#sheet-close,#sheet-language,#actions-language,#actions-menu,#mast-language,#mast-menu,#footer-language):active > .glyph {
+    :is(#sheet-close,#actions-language,#actions-menu,#mast-language,#mast-menu,#footer-language):active > .glyph {
     transform:translateY(1px);
     transition-duration:var(--dur-instant);
   }
@@ -35,7 +35,7 @@
 }
 
 /* A05: reversible press detent distinct from the measured dock movement. */
-:is(.action-bar > a.primary,#sheet-download,[data-closing-download]) {
+:is(.action-bar > a.primary,[data-closing-download]) {
   transition:background-color var(--dur-instant) var(--ease),
     color var(--dur-instant) var(--ease);
 }
@@ -116,9 +116,9 @@
 /* The shared reduced-motion rule stops these same transitions immediately.
    This additional local gate settles them when the document goes quiet. */
 html[data-owner-motion-quiet] :is(
-  #sheet-close .glyph,#sheet-language .glyph,#actions-language .glyph,
-  #actions-menu .glyph,#mast-language .glyph,#mast-menu .glyph,#footer-language .glyph,
-  .action-bar > a.primary,#sheet-download,[data-closing-download],#motion-hint,
+  #sheet-close .glyph,#actions-language .glyph,#actions-menu .glyph,
+  #mast-language .glyph,#mast-menu .glyph,#footer-language .glyph,
+  .action-bar > a.primary,[data-closing-download],#motion-hint,
   #availability,#cost-status,[data-news],#companion_response .caption,
   #device_comparison .comparison,#wallpaper_setup .setup-steps h3,
   .reading section > h2,#site_footer .footer-pending

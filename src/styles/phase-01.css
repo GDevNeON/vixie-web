@@ -64,7 +64,7 @@ html[data-topic=general] [data-topic-copy=general],html:not(.js) [data-topic-cop
 html[data-topic=privacy] [data-topic-copy=privacy],html[data-topic=terms] [data-topic-copy=terms],
 html[data-topic=creators] [data-topic-copy=creators]{display:block!important}
 .site-nav { border-bottom:1px solid var(--color-divider); }
-.mast,.utilities,.action-bar,.nav-links,.legal,.sheet-top,.sheet-actions,.appearance,.play-actions,.plain-nav {
+.mast,.utilities,.action-bar,.nav-links,.legal,.sheet-top,.appearance,.play-actions,.plain-nav {
   display:flex; align-items:center; gap:var(--space-stack);
 }
 .mast { min-height:calc(var(--space-7) * 2);justify-content:space-between; }
@@ -76,7 +76,7 @@ html[data-topic=creators] [data-topic-copy=creators]{display:block!important}
 .icon-button .glyph { width:var(--space-5);height:var(--space-5); }
 .lang-switch .glyph { width:var(--space-4);height:var(--space-4); }
 .dock-language { gap:var(--space-1); }
-.action-bar,.plain-nav,.sheet-actions,.appearance,.play-actions {flex-wrap:wrap;}
+.action-bar,.plain-nav,.appearance,.play-actions {flex-wrap:wrap;}
 .hero .dock-language,.hero .dock-menu {display:none}
 .inside .action-bar {gap:var(--space-4)}
 dialog { position:fixed;inset:auto 0 0 auto; margin:0; width:min(100%,32rem);max-width:100%;
@@ -92,7 +92,7 @@ html:has(dialog[open]:not([data-inline])) { overflow:hidden; }
   outline:2px solid var(--color-focus-ring);
   outline-offset:var(--space-1);
 }
-.sheet-top,.sheet-actions {justify-content:space-between; padding-block:var(--space-2);}
+.sheet-top {justify-content:space-between; padding-block:var(--space-2);}
 .sheet-top {position:sticky; top:0; background:var(--color-surface);z-index:1;}
 .sheet-top h2 {font:600 var(--text-h3)/1.4 var(--font-primary);letter-spacing:normal;}
 .sheet-body nav a,.help section a,.help summary {display:flex;justify-content:space-between;border-top:1px solid var(--color-divider); }
@@ -662,7 +662,6 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 .sheet-body a,.sheet-body button,.sheet-body label { scroll-margin-block:var(--space-2); }
 .sheet-body nav { padding-top:var(--space-2); }
 .sheet-body nav a { text-align:start;justify-content:space-between;gap:var(--space-4); }
-.sheet-body .sheet-actions { gap:var(--space-2); }
 .sheet-body .lang-switch,.inside .action-bar .lang-switch { white-space:nowrap; }
 .sheet-body .appearance { row-gap:var(--space-2);column-gap:var(--space-4); }
 .sheet-body .appearance label { min-inline-size:max-content; }

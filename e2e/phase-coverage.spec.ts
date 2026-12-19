@@ -1115,8 +1115,8 @@ test('A01–A21: actual fallback, restored, news, error, sheet and content visua
         await record(page, route, 'rest-' + lang, reports);
         if (route === 'download') {
           await page.locator('#actions-menu').press('Enter');
-          await expect(page.locator('#sheet:modal #sheet-download')).toHaveAttribute('aria-current', 'page');
-          await record(page, route, 'current-cta-in-sheet-' + lang, reports);
+          await expect(page.locator('#sheet:modal #sheet-download, #sheet:modal #sheet-language')).toHaveCount(0);
+          await record(page, route, 'menu-without-download-or-language-' + lang, reports);
           await page.keyboard.press('Escape');
         }
         if (route === 'docs') {

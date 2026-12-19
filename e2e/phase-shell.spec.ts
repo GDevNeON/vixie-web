@@ -355,7 +355,7 @@ async function restored(page: Page, trigger: Locator) {
 
 async function tabLoop(page: Page) {
   await page.keyboard.press('Shift+Tab');
-  await expect(page.locator('#sheet-language')).toBeFocused();
+  await expect(page.locator('#reduce-motion')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.locator(close)).toBeFocused();
   await page.keyboard.press('Tab');
@@ -379,12 +379,8 @@ test('N.sheet: keyboard loop, three dismissals and same-page navigation have dis
   await page.keyboard.press('Tab');
   await expect(page.locator('#reduce-motion')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.locator('#sheet-download')).toBeFocused();
-  await expect(page.locator('#sheet-download')).toHaveAttribute('href', '/vi/download/?platform=windows');
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#sheet-language')).toBeFocused();
-  await expect(page.locator('#sheet-language')).toHaveText(languages.en);
-  await expect(page.locator('#sheet-language')).toHaveAttribute('href', '/en/?platform=windows');
+  await expect(page.locator(close)).toBeFocused();
+  await expect(page.locator('#sheet-language, #sheet-download')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await restored(page, trigger);
 
@@ -593,8 +589,8 @@ test.describe('touch and reduced motion', () => {
     expect(await dialog.evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight <= innerHeight * .78 + 1)).toBe(true);
     const scrollY = await page.evaluate(() => window.scrollY);
     await page.keyboard.press('Shift+Tab');
-    await expect(page.locator('#sheet-language')).toBeFocused();
-    await expect(page.locator('#sheet-language')).toBeInViewport({ ratio: .99 });
+    await expect(page.locator('#reduce-motion')).toBeFocused();
+    await expect(page.locator('#reduce-motion')).toBeInViewport({ ratio: .99 });
     expect(await dialog.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
     await page.setViewportSize({ width, height: 844 });
@@ -606,7 +602,7 @@ test.describe('touch and reduced motion', () => {
       ['vixie:sheet', 'vixie:dock'].includes(a.id)).length)).toBe(0);
   });
 
-  test('N.long-text: 320px preserves Download, full language and the wrapping Vietnamese creator label', async ({ page }, info) => {
+  test('N.long-text: 320px preserves the wrapping Vietnamese creator label without sheet actions', async ({ page }, info) => {
     const height = sizes(info)[0][1];
     for (const lang of ['en', 'vi'] as const) {
       await visit(page, '/' + lang + '/?platform=android', 320, height, 200);
@@ -636,12 +632,11 @@ test.describe('touch and reduced motion', () => {
           return range.getClientRects().length;
         })).toBeGreaterThan(1);
       }
-      await expect(page.locator('#sheet-language')).toHaveText(other);
-      await targets(page.locator('#sheet .sheet-actions'));
+      await expect(page.locator('#sheet-language, #sheet-download')).toHaveCount(0);
       await targets(page.locator('#sheet .appearance'));
-      await page.locator('#sheet-download').tap();
-      await expect(page).toHaveURL(new RegExp('/' + lang + '/download/\\?platform=android$'));
-      await expect(page.locator('.site-nav.inside ' + row)).toBeVisible();
+      await expect(page.locator('#sheet nav')).toBeVisible();
+      await expect(page.locator(language)).toHaveText(other);
+      await expect(page.locator(download)).toHaveText((lang === 'vi' ? vi : en)['phase.download']);
     }
   });
 });
@@ -719,15 +714,15 @@ test('A07: keyboard preference in the docked sheet persists through reload and b
   await motionState(page, true);
   await opener.press('Enter');
   await expect(checkbox).toBeChecked();
-  await expect(page.locator('#sheet-download')).toHaveAttribute('href', '/vi/download/?platform=windows');
-  await page.locator('#sheet-download').press('Enter');
-  await expect(page).toHaveURL(/\/vi\/download\/\?platform=windows$/);
-  await motionState(page, true);
-  await opener.press('Enter');
+  await expect(page.locator('#sheet-language, #sheet-download')).toHaveCount(0);
   await focusMotion(page);
   await page.keyboard.press('Space');
   await motionState(page, false);
   expect(await savedMotion(page)).toBe('false');
+  await page.keyboard.press('Escape');
+  await restored(page, opener);
+  await page.locator(download).press('Enter');
+  await expect(page).toHaveURL(/\/vi\/download\/\?platform=windows$/);
   await page.goBack({ waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/vi\/docs\/\?platform=windows$/);
   await motionState(page, false);
@@ -801,7 +796,7 @@ test('A07: blocked storage leaves a usable in-page preference, with OS reduce st
   await motionState(page, true);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await motionState(page, false);
-  await expect(page.locator('#sheet-download')).toHaveAttribute('href', '/en/download/?platform=android');
+  await expect(page.locator('#sheet-language, #sheet-download')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await restored(page, page.locator(menu));
 });
@@ -923,7 +918,7 @@ test('A07: reducing and restoring motion during a platform swap does not replay 
     await expect(scene.locator('.outgoing,.match-seam')).toHaveCount(0);
     await expect(checkbox).toBeFocused();
     await expect(choice).toBeChecked();
-    await expect(page.locator('#sheet-download')).toHaveAttribute('href', '/en/download/?platform=windows');
+    await expect(page.locator('#sheet-language, #sheet-download')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await restored(page, opener);
   } finally {
