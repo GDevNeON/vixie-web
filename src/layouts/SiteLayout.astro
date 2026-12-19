@@ -1,8 +1,6 @@
 ---
 import '../styles/global.css'
-import '../styles/phase-owner-motion.css'
-import '../styles/phase-gsap-cinema.css'
-import '../styles/phase-anime-type.css'
+import '../styles/print-motion.css'
 import Navigation from '../components/phase/Navigation.astro'
 import Footer from '../components/phase/Footer.astro'
 import { copy, releaseLabels, type Page, type Locale } from '../components/phase/content'
@@ -84,6 +82,14 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
           (matchMedia('(max-width:760px)').matches?'android':'windows')
         root.dataset.motion = get('reduce') === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches
           ? 'reduce' : 'normal'
+        // Keep the native line boxes while the first pen is prepared. A
+        // failed bundle or slow font request always falls back to plain type.
+        if (root.dataset.motion === 'normal' && !location.hash && !query.has('resume') &&
+            !matchMedia('(forced-colors: active)').matches &&
+            performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
+          root.dataset.printPending = ''
+          setTimeout(() => delete root.dataset.printPending, 1800)
+        }
         const savedTheme = get('theme')
         const theme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system'
         root.dataset.theme = theme

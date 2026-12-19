@@ -134,11 +134,11 @@ export function installReferenceReveals(resuming = false, root = document) {
   const restore = resuming || navigation?.type === 'back_forward' || navigation?.type === 'reload' || !!location.hash
   const still = () => signal.aborted || motion.matches || root.hidden
 
-  function play(el: HTMLElement, id: string, transform: string, delay: number, duration: number, pseudoElement?: string) {
+  function play(el: HTMLElement, id: string, delay: number, duration: number, pseudoElement?: string) {
     if (still() || !el.animate) return
     let animation: Animation
     try {
-      animation = el.animate([{ transform }, { transform: 'none' }], {
+      animation = el.animate([{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 46% 0 12%)'},{clipPath:'inset(0)'}], {
         delay, duration, easing: ease, fill: 'backwards', pseudoElement,
       })
     } catch {
@@ -169,7 +169,7 @@ export function installReferenceReveals(resuming = false, root = document) {
     })
   }
 
-  // The actual headline and opening aperture have one owner (phase-bold-motion).
+  // The actual headline and opening aperture are managed by print-motion.
   // Keep component ownership and local feedback here, not a competing entrance.
   if (hero && !hero.dataset.revealPlayed) mark(hero)
   const utility = root.querySelector<HTMLElement>('main#main > .utility')
@@ -211,17 +211,17 @@ export function installReferenceReveals(resuming = false, root = document) {
           consume(section)
           if (entry.boundingClientRect.top < 0 || section.contains(root.activeElement)) continue
           const line = section.id === 'cost_and_download' ? edgeAnchor(section) : section
-          play(line, 'edge-' + section.id, 'scaleX(0)', 0, 180, '::before')
+          play(line, 'edge-' + section.id, 0, 840, '::before')
           if (section.id === 'wallpaper_setup') {
             section.querySelectorAll<HTMLElement>('ol > li').forEach((step, i) => {
-              play(step, 'setup-' + i, 'scaleX(0)', 80 * i, 180, '::before')
+              play(step, 'setup-' + i, 80 * i, 840, '::before')
             })
           }
           if (section.id === 'companion_response') {
             // Register the two matched frames on one line, then the quieter
             // workspace. Never move, mask or redraw the subject itself.
             section.querySelectorAll<HTMLElement>('.moment').forEach((article, i) => {
-              play(article, 'response-' + i, 'scaleX(0)', 80 * i, 180, '::before')
+              play(article, 'response-' + i, 80 * i, 840, '::before')
             })
           }
         }

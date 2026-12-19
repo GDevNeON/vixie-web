@@ -2,6 +2,7 @@
 import SiteLayout from '@/layouts/SiteLayout.astro'
 import {copy,type Locale,type Page} from './content'
 import Scene from './Scene.astro'
+import TimeStudy from './TimeStudy.astro'
 import Choices from './Choices.astro'
 import Icon from './Icon.astro'
 import '@/styles/utility.css'
@@ -107,6 +108,7 @@ const downloadHeading=lang==='en' ? title.replace(/^Download\b/, 'Down\u00adload
         <a class="secondary" data-download href={link.download}>{t('download')}</a>
       </div>
     </div>
+    <TimeStudy/>
   </section>}
   {page==='404'&&<section class="utility message error-recovery" data-motion-owner="A19"
     data-error-document={lang} data-error-kind={androidError?'android':'unknown'}>

@@ -419,11 +419,13 @@ function mount(panel: HTMLElement, settle: (img: HTMLImageElement) => void, samp
     before.after(frame)
     if (!motion.matches) {
       try {
-        // Registered contact only: hold 40ms, hand and eyes 180ms, hold 80ms.
+        // A four-sided aperture opens at the original contact point.
+        const at = attempt.entry.os === 'android' ? '22%' : '30.6%'
+        const start = at + ' 61%'
         attempt.effect = frame.animate([
-          { opacity: 0 }, { opacity: 0, offset: 40 / 300, easing: ease },
-          { opacity: 1, offset: 220 / 300 }, { opacity: 1 },
-        ], { duration: 300, id: 'vixie:response' })
+          {clipPath:`polygon(${start},${start},${start},${start})`, easing:ease},
+          {clipPath:`polygon(${at} -130%,220% 61%,${at} 240%,-150% 61%)`},
+        ], { duration: 960, id: 'vixie:response' })
       } catch {
         unsupported()
         return

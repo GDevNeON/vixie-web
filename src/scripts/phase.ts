@@ -1,8 +1,8 @@
 import {releases} from './releases'
 import {ease,installReferenceReveals,motion as reduced} from './reveals'
-import {installCinematicMotion} from './phase-bold-motion'
+import {installPrintMotion} from './print-motion'
 import {installPhaseWheel} from './phase-wheel'
-import {approvedCinemaSource,playback} from 'virtual:vixie-preview'
+import {playback} from 'virtual:vixie-preview'
 import {devices, type Platform} from '../components/phase/content'
 
 const root=document.documentElement
@@ -131,7 +131,7 @@ function showMenu(trigger: HTMLButtonElement, animate = true) {
   if (manualFallback) sheet.scrollIntoView({block:'start'})
   first.focus({ preventScroll: true })
   if (animate && !manualFallback && !document.hidden && !reduced.matches && sheet.animate) {
-    sheetMotion = sheet.animate([{ transform: 'translateY(12px)' }, { transform:'none' }], { duration:180, easing:ease })
+    sheetMotion = sheet.animate([{clipPath:'polygon(100% 0,100% 0,100% 100%,100% 100%)'}, {clipPath:'polygon(38% 0,100% 0,100% 100%,0 100%)'}, {clipPath:'polygon(0 0,100% 0,100% 100%,0 100%)'}], { duration:680, easing:ease })
     sheetMotion.id = 'vixie:sheet'
   }
 }
@@ -352,16 +352,13 @@ function matchCut(img: HTMLImageElement, old: HTMLImageElement, os: Platform, wi
     if (swaps.get(img) === cut) endSwap(img)
   }
   try {
-    const timing = { duration: 180, easing: ease }
-    const fade = old.animate([{ opacity: .45 }, { opacity: 0 }], timing)
-    fade.id = 'vixie:match-cut'
-    cut.effects.push(fade)
-    const travel = x > box.width / 2 ? 8 : -8
-    const sweep = seam.animate([{ transform: 'none', opacity: 1 },
-      { transform: 'translateX(' + travel + 'px)', opacity: 0 }], timing)
-    sweep.id = 'vixie:match-seam'
-    cut.effects.push(sweep)
-    sweep.onfinish = sweep.oncancel = fade.oncancel = retire
+    const timing = { duration: 610, easing: ease }
+    const cutInk = old.animate([{ clipPath: old.style.clipPath }, { clipPath:'inset(50%)' }], timing)
+    cutInk.id = 'vixie:match-cut'
+    const seamDraw = seam.animate([{clipPath:'inset(50% 0)'}, {clipPath:'inset(0)'}, {clipPath:'inset(50% 0)'}], timing)
+    seamDraw.id = 'vixie:match-seam'
+    cut.effects.push(cutInk, seamDraw)
+    seamDraw.onfinish = seamDraw.oncancel = cutInk.oncancel = retire
   } catch {
     // The committed still is sufficient on partial animation implementations.
     retire()
@@ -494,28 +491,9 @@ function requestPictures(os:Platform){
     else void swapPicture(img,os,version)
   }
 }
-function primeResponseAnswer(os: Platform, compact: boolean) {
-  if (root.dataset.os !== os || reduced.matches || document.hidden ||
-      matchMedia('(forced-colors: active)').matches) return
-  const group = document.querySelector('#companion_response > .moments')
-  const beforeScene = group?.querySelector<HTMLElement>('figure.contact_before')
-  const before = beforeScene?.querySelector<HTMLImageElement>('img.wallpaper:not(.outgoing)')
-  const scene = group?.querySelector<HTMLElement>('figure.contact_after')
-  const image = scene?.querySelector<HTMLImageElement>('img.wallpaper:not(.outgoing)')
-  const beforeSource = before?.dataset[os], source = image?.dataset[os]
-  if (!beforeScene || !before || !beforeSource || !scene || !image || !source) return
-  if (!approvedCinemaSource(new URL(source,location.href),location.origin,os,'response') ||
-      (compact && !approvedCinemaSource(new URL(beforeSource,location.href),location.origin,os,'response-before'))) return
-  const advance = (figure:HTMLElement, poster:HTMLImageElement) => {
-    if (figure.dataset.pending !== os || decoding.has(poster)) return
-    pictureObserver?.unobserve(figure)
-    void swapPicture(poster,os,generation)
-  }
-  if (compact) advance(beforeScene,before)
-  advance(scene,image)
-}
 function select(os:Platform,manual=false){
   root.dataset.os=os
+  for (const illustration of all('[data-print]')) illustration.dataset.picture = os
   groups.forEach(input=>input.checked=input.value===os)
   if(manual){
     const url=new URL(location.href)
@@ -696,7 +674,7 @@ function dock() {
   dockMotion?.cancel()
   if (fixed && reveals && !document.hidden && !reduced.matches && bar.animate &&
       !bar.contains(document.activeElement) && !sheet.open) {
-    dockMotion = bar.animate([{ transform:'translateY(6px)' }, { transform:'none' }],
+    dockMotion = bar.animate([{clipPath:'inset(0 45% 0 45%)'}, {clipPath:'inset(0)'}],
       { duration:180, easing:ease })
     dockMotion.id = 'vixie:dock'
   }
@@ -838,7 +816,7 @@ if (!recovery && transient.some(key => arrival.searchParams.has(key))) {
   history.replaceState(history.state, '', arrival)
   setLinks(current())
 }
-installCinematicMotion(earlyChoice || !!origin, document, primeResponseAnswer)
+installPrintMotion(!!origin)
 wheel = installPhaseWheel({ motion:reduced, sheet })
 if (!recovery && origin && (origin.id !== 'sheet-language' || rememberedMenu)) {
   const indexes = field('expanded')?.split(',') ?? []

@@ -4,6 +4,8 @@ import {copy,devices,platforms,playbackLabels,setupForBuild,type Locale} from '.
 import Actions from './Actions.astro'
 import Choices from './Choices.astro'
 import Scene from './Scene.astro'
+import TimeStudy from './TimeStudy.astro'
+import Wordmark from '../cinematic-world/Wordmark.astro'
 import Icon from './Icon.astro'
 import '../../styles/story.css'
 import '../../styles/playback.css'
@@ -11,10 +13,6 @@ import '../../styles/phase-owner-home.css'
 interface Props {lang:Locale}
 const {lang}=Astro.props
 const {t,link}=copy(lang)
-function openingTitle(key:'androidTitle'|'windowsTitle') {
-  const title=t(key)
-  return lang==='en' ? title.replace(/\bcompanion(?=[’']s\b)/,'com\u00adpanion') : title
-}
 const moments=['contact_before','contact_after','quiet_workspace'] as const
 const state = setupForBuild(review)
 const showSetup = state === 'complete' || state === 'review'
@@ -25,18 +23,19 @@ const hasResponse = review && platforms.some(os =>
   sources[os+'_contact_before']?.source.src && sources[os+'_contact_after']?.source.src
 )
 ---
+<div class="opening-reel">
 <section id="wallpaper_intro" class="hero hero-wallpaper">
   <div class="hero-copy">
     <p class="opening-context label" data-motion-owner="A08">
       {platforms.map(os => <span data-for={os}>
-        <span data-opening-context="app">{t(sources[os+'_wallpaper_dozing']?.source.src ? 'openingGestureNoArt' : 'openingGestureWithheld')}</span>
+        <span data-opening-context="app">{t(sources[os+'_wallpaper_dozing']?.source.src ? 'openingGestureNoArt' : 'printGesture')}</span>
         {sources[os+'_wallpaper_dozing']?.source.src &&
           <span data-opening-context="illustration">{t('openingGesture')}</span>}
       </span>)}
     </p>
     <h1 data-entrance="title">
-      <span data-for="android">{openingTitle('androidTitle')}</span>
-      <span data-for="windows">{openingTitle('windowsTitle')}</span>
+      <span data-for="android">{t('androidTitle')}</span>
+      <span data-for="windows">{t('windowsTitle')}</span>
     </h1>
     <p class="lead">{t('intro')}</p>
     <Choices lang={lang} group="intro"/>
@@ -48,14 +47,17 @@ const hasResponse = review && platforms.some(os =>
   </div>
   <div class="hero-art"><Scene lang={lang} kind="wallpaper_dozing" hero homeOpening/></div>
 </section>
+</div>
 <section id="companion_response">
-  <h2>{t('response')}</h2>
-  {hasResponse && <figure class="response-film" data-response-film data-motion-owner="A13" aria-labelledby="response-film-label">
-    <figcaption id="response-film-label" class="label" data-motion-owner="A13">{t('responseIllustration')}</figcaption>
-    <div data-response-film-window data-motion-owner="A13">
-      <p class="label" data-response-film-note data-motion-owner="A13">{t('responseIllustrationStatic')}</p>
+  <div class="chapter-run">
+    <div class="chapter-plate">
+      <div class="brand-pass" aria-hidden="true"><Wordmark /></div>
+      <canvas class="chapter-grid" aria-hidden="true"></canvas>
+      <h2>{t('response')}</h2>
     </div>
-  </figure>}
+  </div>
+  <div class="strip-run">
+    <div class="strip-stage">
   <div class="moments" data-motion-owner="A13" data-cinema-response-label={hasResponse ? t('responseIllustration') : undefined}>
     {moments.map((kind,i)=><article data-order={i} class="moment" data-motion-owner="A13">
       <Scene lang={lang} kind={kind}/>
@@ -97,7 +99,9 @@ const hasResponse = review && platforms.some(os =>
       </div>}
     </article>)}
   </div>
-
+      <div class="strip-meter" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>
+  </div>
 </section>
 <section id="device_comparison">
   <h2>{t('compare')}</h2>
@@ -134,6 +138,7 @@ const hasResponse = review && platforms.some(os =>
     <h2 id="setup-heading" data-motion-owner="A17">{t(state === 'partial' ? 'setupShort' : 'waiting')}</h2>
     <p class="lead" data-motion-owner="A17">{t(state === 'partial' ? 'guideWait' : 'waitBody')}</p>
     <a class="secondary" href={link.help} data-motion-owner="A17">{t('openHelp')}<Icon name="arrow-right"/></a>
+    <TimeStudy/>
   </div>}
 </section>
 <section id="cost_and_download" aria-labelledby="cost-heading" data-motion-owner="A18">

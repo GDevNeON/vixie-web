@@ -1,0 +1,9 @@
+---
+const inks = ['var(--color-cyan)','var(--color-magenta)','var(--color-yellow)','currentColor']
+---
+<svg class="time-study" aria-hidden="true" viewBox="-8 -8 416 416" fill="none" stroke-width="7">
+  {Array.from({length:32},(_,i)=>
+    <path stroke={inks[Math.floor(i/8)]} pathLength="1"
+      d={`M${i*12+14} 12 Q${i*12+14} 101 200 200 Q${386-i*12} 299 ${386-i*12} 388`}/>
+  )}
+</svg>

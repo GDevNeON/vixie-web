@@ -46,11 +46,6 @@ a.secondary:not(:has(.glyph)) { column-gap:var(--space-2); }
 @media (hover:hover) and (pointer:fine) {
   a:not(.primary,.logo):hover,.secondary:hover { color:var(--color-accent-text); }
   .primary:hover { background:var(--color-text-muted);color:var(--color-canvas); }
-  @media (prefers-reduced-motion:no-preference) {
-    :root:not([data-motion=reduce]) .secondary:hover .glyph { transform:translateX(2px); }
-    :root:not([data-motion=reduce]) .support .secondary:hover .glyph,:root:not([data-motion=reduce]) .sheet-body nav a:hover .glyph {transform:translate(1px,-1px);}
-    :root:not([data-motion=reduce]) .comparison-link:hover .glyph,:root:not([data-motion=reduce]) #device_comparison .secondary:hover .glyph {transform:translateY(2px);}
-  }
   .icon-button:hover,label:hover,summary:hover {background:var(--color-surface-alt);}
 }
 body,dialog,.sheet-top,.card,.opening .art::before,.opening .art::after,.docked {
@@ -654,10 +649,7 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 /* The dialog uses the edge of the same sheet of paper as the controls.
    The non-modal fallback remains an ordinary part of the document. */
 #sheet:not([open]) { display:none; }
-#sheet::backdrop { transition:background-color var(--dur-mid) var(--ease); }
-@starting-style {
-  #sheet[open]::backdrop { background-color:transparent; }
-}
+#sheet::backdrop { background:rgb(16 16 16 / .54); }
 #sheet[data-inline] {
   position:relative;inset:auto;margin-inline:auto;
   display:block;max-height:none;overflow:visible;overscroll-behavior:auto;
@@ -692,17 +684,6 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
 :is(.mast,.sheet-body,.action-bar) .icon-button:focus-visible .glyph,
 :is(.mast,.sheet-body,.action-bar) .lang-switch:focus-visible .glyph { color:var(--color-accent-text); }
 :is(.mast,.sheet-body,.action-bar) .glyph { transition:color var(--dur-hover) var(--ease),transform var(--dur-hover) var(--ease); }
-@media (prefers-reduced-motion:no-preference) {
-  :root:not([data-motion=reduce]) .dock-language:focus-visible .glyph { transform:translateX(2px); }
-}
-@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
-  :root:not([data-motion=reduce]) .icon-button:hover .glyph { transform:translateY(-1px); }
-  :root:not([data-motion=reduce]) .lang-switch:hover .glyph { transform:translateX(2px); }
-  :root:not([data-motion=reduce]) .primary:hover .glyph { transform:translateY(1px); }
-}
-@media (prefers-reduced-motion:no-preference) {
-  :root:not([data-motion=reduce]) .dock-language:active .glyph { transform:none; }
-}
 @media (max-width:760px) {
   .js .inside .action-bar { gap:var(--space-2); }
   .js :is(.hero,.inside) .action-bar.docked {
@@ -788,10 +769,11 @@ html[data-os=windows] .hero h1 [data-for=android] { display:block!important;visi
   margin-block-end:var(--space-1);
   border:solid currentColor;
   border-width:0 2px 2px 0;
-  transform:rotate(45deg) scale(0);
-  transition:transform var(--dur-hover) var(--ease);
+  transform:rotate(45deg);
+  clip-path:inset(0 100% 100% 0);
+  transition:clip-path .45s var(--ease);
 }
-.sheet-body .appearance label:has(:checked)::after { transform:rotate(45deg); }
+.sheet-body .appearance label:has(:checked)::after { clip-path:inset(0); }
 /* Strict motion and an atomic palette update must cancel a CSS transition
    already started. Zero-duration tokens alone only govern future changes. */
 :root[data-instant-paint],

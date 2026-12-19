@@ -1,4 +1,5 @@
 ---
+import PrintStudy from './PrintStudy.astro'
 import Icon from './Icon.astro'
 import { copy, platforms, type Locale, type Platform } from './content'
 import { media, type SceneKind } from './media'
@@ -8,6 +9,7 @@ const { lang, kind, hero, homeOpening } = Astro.props
 const { t, link } = copy(lang)
 const isCard = kind.startsWith('contact_') || kind === 'quiet_workspace'
 const [android, windows] = await Promise.all([media('android', kind), media('windows', kind)])
+const printed = !android.light && !windows.light
 const posters = { android, windows }
 async function cinemaAnswer(os: Platform) {
   const base = posters[os]
@@ -41,14 +43,14 @@ const registration: Record<SceneKind, Record<Platform, readonly [number, number]
 }
 const seam = registration[kind]
 ---
-<figure class:list={['scene', kind, { opening: hero, still: isCard }]} data-scene data-picture="android"
+<figure class:list={['scene', kind, { opening: hero, still: isCard }]} data-scene data-print={printed || undefined} data-picture="android"
   data-home-opening={homeOpening || undefined}
   data-motion-owner={hero ? 'A11 A12' : undefined}>
   <figcaption class="label" data-motion-owner={hero ? 'A11' : undefined}>
-    {platforms.map(os => <span data-for={os}>{t(homeOpening ? 'openingCaption' : 'simulation', os)}</span>)}
+    {platforms.map(os => <span data-for={os}>{t(printed ? 'printCaption' : homeOpening ? 'openingCaption' : 'simulation', os)}</span>)}
   </figcaption>
-  <div class="art failed" data-motion-owner={hero ? 'A11 A12' : undefined}>
-    <img class="wallpaper" data-entrance={hero ? 'art' : undefined}
+  <div class:list={['art',{failed:!printed}]} data-motion-owner={hero ? 'A11 A12' : undefined}>
+    {printed ? <PrintStudy kind={kind}/> : <img class="wallpaper" data-entrance={hero ? 'art' : undefined}
       data-motion-owner={hero ? 'A11 A12' : undefined}
       data-reveal={isCard ? 'media' : kind === 'wallpaper_contact' ? 'slide' : undefined}
       data-android={android.light} data-windows={windows.light}
@@ -59,20 +61,20 @@ const seam = registration[kind]
       data-full-android={android.full} data-full-windows={windows.full}
       data-size-android={android.full ? android.bytes : undefined}
       data-size-windows={windows.full ? windows.bytes : undefined}
-      loading={hero ? 'eager' : 'lazy'} fetchpriority={hero ? 'high' : 'auto'} alt={androidAlt} />
-    <div class="launcher" aria-hidden="true" data-motion-owner={hero ? 'A12' : undefined}>
+      loading={hero ? 'eager' : 'lazy'} fetchpriority={hero ? 'high' : 'auto'} alt={androidAlt} />}
+    {!printed && <div class="launcher" aria-hidden="true" data-motion-owner={hero ? 'A12' : undefined}>
       {apps.map(name => <span><Icon app name={name}/></span>)}
-    </div>
-    {['wallpaper_contact', 'contact_after', 'contact_before'].includes(kind) &&
+    </div>}
+    {!printed && ['wallpaper_contact', 'contact_after', 'contact_before'].includes(kind) &&
       <span class="pointer" data-for="windows" aria-hidden="true" data-motion-owner={hero ? 'A12' : undefined}><Icon name="mouse-pointer"/></span>}
-    {kind === 'wallpaper_contact' &&
+    {!printed && kind === 'wallpaper_contact' &&
       <span class="chat-shape" data-for="windows" aria-hidden="true" data-motion-owner={hero ? 'A12' : undefined}><Icon name="message-circle"/></span>}
-    {hero &&
+    {!printed && hero &&
       <span class="cmyk" aria-hidden="true" data-motion-owner="A11">
         <i></i><i></i><i></i><i></i>
       </span>}
   </div>
-  <div class="image-fallback" data-motion-owner={hero ? 'A11' : undefined}>
+  <div hidden={printed} class="image-fallback" data-motion-owner={hero ? 'A11' : undefined}>
     <p>
       <span data-image-status="unavailable">
         {homeOpening ? <>
@@ -103,7 +105,7 @@ const seam = registration[kind]
       }
     }
   </script>
-  {hero && <script is:inline>
+  {hero && !printed && <script is:inline>
     {
       // Start only the opening before phase.ts. Until it takes ownership,
       // a failed transfer must still leave a description and working links.

@@ -17,4 +17,5 @@ const mask=pointer
   : {'--icon':`url("${src}")`}
 ---
 {app?<img src={src} width="24" height="24" alt="" aria-hidden="true" />:
-<span class="glyph" aria-hidden="true" style={mask} />}
+pointer ? <span class="glyph" aria-hidden="true" style={mask} /> :
+<span class="glyph ink-glyph" aria-hidden="true"><svg viewBox={`0 0 ${size} ${size}`} set:html={body} /></span>}
