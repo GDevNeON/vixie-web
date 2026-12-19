@@ -39,8 +39,8 @@
   inset-inline-start:var(--space-2);
   inline-size:6px;
   block-size:3px;
-  background:var(--color-cyan);
-  box-shadow:6px 0 var(--color-magenta),12px 0 var(--color-yellow),18px 0 var(--color-ink);
+  background:var(--plate);
+  inline-size:24px;
   pointer-events:none;
 }
 #companion_response .moment[data-order="2"]::before {

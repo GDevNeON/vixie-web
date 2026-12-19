@@ -1,15 +1,68 @@
-// Each impression is drawn parametrically at the final pixel density.
-// The three process inks and key plate share a moving registration point.
+// Neutrals carry the form. Each study inherits its single spot ink from CSS.
 const paper = '#f7f7f5',
-  black = '#101010',
-  cyan = '#00aeef',
-  pink = '#ed008c',
-  yellow = '#fff000'
+  black = '#101010'
 const tau = 2 * Math.PI
 const { sin, cos } = Math
 
-function loop(c: CanvasRenderingContext2D, phase: number, turn: number, pressed: number, alternate: boolean) {
-  const palette = alternate ? [paper, cyan, pink, yellow] : [black, cyan, pink, yellow]
+// Two bundles of continuous cubic curves share a waist. On phones the long
+// axis turns so that the folds frame the copy from above and below.
+function fold(
+  c: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  time: number,
+  morph: number,
+  turn: number,
+  press: number,
+  ink: string,
+  reach: number,
+) {
+  const portrait = width < height * 1.03
+  const long = portrait ? height : width
+  const short = portrait ? width : height
+  const bend = morph + 0.045 * turn
+  c.save()
+  if (portrait) c.rotate(Math.PI / 2)
+  c.strokeStyle = ink
+  for (let side = 0; side < 2; side++) {
+    c.rotate(Math.PI)
+    c.save()
+    c.translate(-long / 2, -short / 2)
+    c.scale(long * reach, short)
+    for (let i = 0; i < 54; i++) {
+      const t = i / 53
+      const d = sin(t * Math.PI)
+      const flow = sin(time * 2.9 + t * 4.8 + side * 0.36) * 0.034
+      const u = 0.012 * press + flow * d
+      const x = 0.035 + t * 0.116 + u + bend * (0.09 - 0.11 * t)
+      const y = 0.37 + t * 0.29 + flow + bend * (0.25 - 0.43 * t)
+      c.beginPath()
+      c.moveTo(-0.08 + 0.43 * t - 0.2 * bend * t, -0.08)
+      c.bezierCurveTo(
+        0.36 * t + u - bend * 0.29,
+        0.11 + 0.22 * t,
+        0.25 - 0.27 * t + u + bend * (0.32 * t - 0.16),
+        y - 0.17,
+        x,
+        y,
+      )
+      c.bezierCurveTo(
+        x + 0.19 * t - 0.14 + bend * (0.21 - 0.32 * t),
+        y + 0.16,
+        0.32 - 0.57 * t + u + 0.22 * bend,
+        0.69 + 0.27 * t,
+        0.36 - 0.56 * t + 0.2 * bend * t,
+        1.09,
+      )
+      c.lineWidth = (0.00134 + 0.00062 * d) * (portrait ? 1.48 : 1)
+      c.stroke()
+    }
+    c.restore()
+  }
+  c.restore()
+}
+
+function loop(c: CanvasRenderingContext2D, phase: number, turn: number, pressed: number, ink: string) {
   const total = 144
   for (let i = 0; i < total; i++) {
     const a = (i * tau) / total
@@ -19,15 +72,15 @@ function loop(c: CanvasRenderingContext2D, phase: number, turn: number, pressed:
     const x = radius * cos(a)
     const y = radius * sin(a)
     const band = (i + Math.floor((total * phase) / tau) + total * 4) % total
-    c.strokeStyle = palette[band < 57 ? 0 : band < 84 ? 1 : band < 113 ? 2 : 3]
-    c.lineWidth = alternate ? 5 : 5.8
+    c.strokeStyle = band < 48 ? paper : ink
+    c.lineWidth = 5
     c.beginPath()
     c.ellipse(x, y, 148 + pressed * 38, 17 + 96 * twist * twist, a + 0.68 * sin(3 * b) + turn, 0, tau)
     c.stroke()
   }
 }
 
-function aperture(c: CanvasRenderingContext2D, time: number, turn: number, press: number) {
+function aperture(c: CanvasRenderingContext2D, time: number, turn: number, press: number, ink: string) {
   for (let j = 0; j < 52; j++) {
     const a = j / 52
     c.beginPath()
@@ -37,7 +90,7 @@ function aperture(c: CanvasRenderingContext2D, time: number, turn: number, press
     c.bezierCurveTo(-0.28 * w, -height * 1.65, 0.28 * w, -height * 1.65, w, 0)
     c.bezierCurveTo(0.28 * w, height * 1.65, -0.28 * w, height * 1.65, -w, 0)
     c.lineWidth = 3.5
-    c.strokeStyle = j < 14 ? paper : j < 25 ? cyan : j < 39 ? pink : yellow
+    c.strokeStyle = j < 14 ? paper : ink
     c.stroke()
   }
 }
@@ -57,7 +110,7 @@ function pupil(c: CanvasRenderingContext2D, x: number, y: number, radius: number
   c.fill()
 }
 
-function fan(c: CanvasRenderingContext2D, phase: number, turn: number, pressed: number) {
+function fan(c: CanvasRenderingContext2D, phase: number, turn: number, pressed: number, ink: string) {
   const n = 80
   for (let i = 0; i < n; i++) {
     const a = (i * tau) / n
@@ -69,14 +122,14 @@ function fan(c: CanvasRenderingContext2D, phase: number, turn: number, pressed: 
     c.moveTo(r * cos(a), r * sin(a))
     c.quadraticCurveTo(165 * cos(l), 165 * sin(l), depth * cos(a + 0.38), depth * sin(a + 0.38))
     c.lineWidth = 13
-    c.strokeStyle = i < 24 ? pink : i < 47 ? cyan : black
+    c.strokeStyle = i < 24 ? paper : i < 47 ? ink : black
     c.stroke()
   }
   pupil(c, 0, 0, 83, turn)
 }
 
-function imprint(c: CanvasRenderingContext2D, phase: number, turn: number, pressed: number) {
-  const colors = [paper, black, yellow, pink]
+function imprint(c: CanvasRenderingContext2D, phase: number, turn: number, pressed: number, ink: string) {
+  const colors = [black, ink, black, ink]
   c.lineJoin = c.lineCap = 'round'
   c.lineWidth = 7
   for (let i = 0; i < 57; i++) {
@@ -97,9 +150,11 @@ export function installStudies(muted: () => boolean) {
   const studies = Array.from(document.querySelectorAll<HTMLElement>('.print-study'))
   const paints = studies.map((host) => {
     const index = Number(host.dataset.study)
+    const ink = getComputedStyle(host).getPropertyValue('--plate').trim()
     const canvas = host.querySelector('canvas')!
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    let reach = 0.45
     let width = 0,
       height = 0
     let visible = false,
@@ -128,10 +183,13 @@ export function installStudies(muted: () => boolean) {
       const size = Math.min(width, height) / 835
       ctx.setTransform(size, 0, 0, size, width / 2, height / 2)
       ctx.clearRect(-width / size, -height / size, (width * 2) / size, (height * 2) / size)
-      if (index === 1) aperture(ctx, phase, turn, press)
-      else if (index === 2) fan(ctx, phase, turn, press)
-      else if (index === 3 || index === 5) imprint(ctx, phase, turn, press)
-      else loop(ctx, phase, turn, press, index === 4)
+      if (index === 0) {
+        ctx.setTransform(1, 0, 0, 1, width / 2, height / 2)
+        fold(ctx, width, height, time, scroll, turn, press, ink, reach)
+      } else if (index === 1) aperture(ctx, phase, turn, press, ink)
+      else if (index === 2) fan(ctx, phase, turn, press, ink)
+      else if (index === 3 || index === 5) imprint(ctx, phase, turn, press, ink)
+      else loop(ctx, phase, turn, press, ink)
       host.dataset.ready = ''
       if (!still && visible && (now < until || Math.abs(target - press) + Math.abs(angle - turn) > 0.001))
         frame = requestAnimationFrame(paint)
@@ -149,8 +207,25 @@ export function installStudies(muted: () => boolean) {
       queue()
     })
     watch.observe(host)
-    const resize = new ResizeObserver(([entry]) => {
-      const { width: w, height: h } = entry.contentRect
+    const copy = host.closest('.hero-wallpaper')?.querySelector<HTMLElement>('.hero-copy')
+    const resize = new ResizeObserver(() => {
+      const w = host.clientWidth,
+        h = host.clientHeight
+      if (copy && w && h) {
+        const portrait = w < h * 1.03
+        const title = copy.querySelector('h1')!.getBoundingClientRect()
+        const actions = copy.querySelector('.action-slot')!.getBoundingClientRect()
+        const span = copy.querySelector('.lead')!.getBoundingClientRect()
+        const lettering = document.createRange()
+        lettering.selectNodeContents(copy.querySelector('h1')!)
+        const measure = lettering.getBoundingClientRect().width
+        const text = portrait
+          ? actions.bottom - title.top
+          : Math.max(measure, actions.width, Math.min(span.width, w * 0.62))
+        const axis = portrait ? h : w
+        // The widest curve reaches 42% of its drawing space.
+        reach = Math.max(0.075, Math.min(1, (axis - text - 38) / (axis * 0.84)))
+      }
       if (!w || !h) return
       const ratio = Math.min(2, devicePixelRatio, 1700 / Math.max(w, h))
       width = canvas.width = Math.round(w * ratio)
@@ -158,18 +233,20 @@ export function installStudies(muted: () => boolean) {
       queue()
     })
     resize.observe(host)
-    host.addEventListener('pointermove', (event) => {
+    if (copy) resize.observe(copy)
+    const surface = host.closest<HTMLElement>('.hero-wallpaper') ?? host
+    surface.addEventListener('pointermove', (event) => {
       if (muted()) return
       const rect = host.getBoundingClientRect()
       angle = ((event.clientX - rect.left) / rect.width) * 2 - 1
       target = 1 - (event.clientY - rect.top) / rect.height
       queue()
     })
-    host.addEventListener('pointerdown', () => {
+    surface.addEventListener('pointerdown', () => {
       target = 1
       queue()
     })
-    host.addEventListener('pointerleave', () => {
+    surface.addEventListener('pointerleave', () => {
       angle = target = 0
       queue()
     })

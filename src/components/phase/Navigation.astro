@@ -3,14 +3,12 @@ import Wordmark from '../cinematic-world/Wordmark.astro'
 import '@/styles/phase-persistent-nav.css'
 import Icon from './Icon.astro'
 import Actions from './Actions.astro'
-import {useTranslations} from '@/i18n/utils'
 import {copy,type Locale} from './content'
 interface Props {lang:Locale;home:boolean}
 const {lang,home}=Astro.props
 const {t,link,other,otherName,nav}=copy(lang)
 const target=Astro.url.pathname.replace(/^\/(en|vi)(?=\/|$)/,'/'+other)
 const languageHref = /^\/404(?:\.html)?\/?$/.test(target) ? '/' + other + '/404/' : target
-const openMenu=useTranslations(lang)('burger.open.label')
 const destination=(key:keyof typeof link)=>home&&key==='compare'?'#device_comparison':link[key]
 const pagePath=Astro.url.pathname.replace(/\/+$/,'')
 const currentPage=(key:'home'|'try'|'help'|'explore'|'download') =>
@@ -20,7 +18,7 @@ const sheetGroups=[
   ['menuResources','sheet-resources-title',['help','explore','trouble','creator']],
 ] as const
 ---
-<header class:list={['site-nav','site-nav--persistent',{inside:!home}]} data-motion-owner="A03">
+<header class="site-nav site-nav--persistent inside" data-motion-owner="A03">
   <div class="wrap mast" data-motion-owner="A03">
     <a class="logo" data-motion-owner="A03" href={link.home} aria-label={'VixieAI · '+t('home')}
       aria-current={currentPage('home')}><Wordmark /></a>
@@ -29,12 +27,7 @@ const sheetGroups=[
         aria-current={key==='compare'?undefined:currentPage(key)}
         class:list={{extra:key==='compare'||key==='explore'}}>{t(key)}</a>)}
     </nav>
-    {home?<div class="utilities" data-motion-owner="A04">
-      <a id="mast-language" class="lang-switch" data-motion-owner="A04" href={languageHref}
-        lang={other} hreflang={other} data-language><Icon name="globe"/>{otherName}</a>
-      <button id="mast-menu" class="icon-button" data-motion-owner="A04" type="button"
-        data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label={openMenu}><Icon name="menu"/></button>
-    </div>:<Actions lang={lang}/>}
+    <Actions lang={lang}/>
   </div>
 </header>
 <dialog id="sheet" aria-labelledby="menu-title" data-motion-owner="A06">
@@ -85,7 +78,10 @@ const sheetGroups=[
   .sheet-task-group + .sheet-task-group { margin-block-start:var(--space-4); }
   .sheet-task-title { margin-block:0 var(--space-1); }
   .sheet-task-list { list-style:none; padding:0; margin:0; }
-  .nav-links a[aria-current="page"], .sheet-body a[aria-current="page"] {
+  .nav-links a { position:relative; }
+  .nav-links a[aria-current="page"] { text-shadow:.025em 0 currentColor; }
+  .nav-links a[aria-current="page"]::before { position:absolute; inset-inline-start:-10px; }
+  .sheet-body a[aria-current="page"] {
     font-weight:600;
   }
   :is(.mast .logo,.sheet-body a)[aria-current="page"] { position:relative; }

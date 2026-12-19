@@ -1,6 +1,5 @@
-/* Keep the original mast in flow on wide screens. The compact shell still
-   hands off to its original bottom dock at 760px and below. */
-@media (width > 760px) {
+/* Retain the bottom dock on short landscape screens. */
+@media (width > 760px), (height > 480px) {
   .site-nav.site-nav--persistent {
     position: sticky;
     inset-block-start: 0;
@@ -23,3 +22,35 @@
 
 /* The wordmark follows the shared input-modality focus policy. */
 .site-nav--persistent .mast a.logo:active { color:var(--color-accent-text); }
+
+.site-nav--persistent[data-away] {
+  clip-path: polygon(0 0, 100% 0, 100% 0, 0 0);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion:no-preference) and (width > 760px), (prefers-reduced-motion:no-preference) and (height > 480px) {
+  :root[data-motion="normal"] .site-nav--persistent {
+    clip-path: polygon(0 0, 100% 0, 100% 102%, 0 102%);
+    transition: clip-path .32s cubic-bezier(.24,.8,.18,1);
+  }
+  :root[data-motion="normal"] .site-nav--persistent[data-away] {
+    clip-path: polygon(0 -35%, 100% -35%, 100% -35%, 0 0);
+    transition-duration: .17s;
+  }
+  :root[data-motion="normal"] .site-nav--persistent:focus-within { transition-duration: 0s; }
+}
+
+@media (max-width: 620px) and (min-height:481px) {
+  .js .site-nav.inside .mast { gap: 8px; justify-content: space-between; }
+  .js .site-nav.inside .logo { width: clamp(72px, 23vw, 108px); }
+  .js .site-nav.inside .action-slot { flex: 0 1 auto; }
+  .js .site-nav.inside .action-bar { gap: 6px; flex-wrap: nowrap; }
+  .js .site-nav.inside .action-bar .primary { padding-inline: 10px; min-height: 42px; white-space: nowrap; }
+  .js .site-nav.inside .action-bar .glyph { flex-shrink: 0; }
+}
+@media (max-width: 390px) and (min-height:481px) {
+  .js .site-nav.inside .action-bar .primary .glyph { display: none; }
+}
+@media (max-width: 360px) and (min-height:481px) {
+  .js .site-nav.inside .action-bar .dock-language .glyph { display: none; }
+  .js .site-nav.inside .action-bar .primary { padding-inline: 6px; }
+}

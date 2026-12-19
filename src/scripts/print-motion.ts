@@ -2,7 +2,6 @@ import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { approvedCinemaSource } from 'virtual:vixie-preview'
 import { motion } from './reveals'
-import { chapter } from './print-chapter'
 import { installStudies } from './print-studies'
 import { trace, wordmark } from './print-type'
 
@@ -11,8 +10,12 @@ const smooth = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x))
 const percent = (x: number) => (100 * clamp(x)).toFixed(2) + '%'
 const all = <T extends Element = HTMLElement>(selector: string, base: ParentNode = document) =>
   Array.from(base.querySelectorAll<T>(selector))
-const inks = ['var(--color-cyan)', 'var(--color-magenta)', 'var(--color-yellow)', 'var(--color-text)']
-type Pen = { draw: (p: number) => void; remove: () => void; finish?: () => void }
+const ink = 'var(--plate)'
+type Pen = {
+  draw: (p: number) => void
+  remove: () => void
+  finish?: () => void
+}
 const interactive = 'a,button,label,summary'
 const finePrint = 'p,figcaption,h3,legend:not(.sr-only),.label:not(span span),[data-news-list] li,dt,dd'
 const cut = [
@@ -34,7 +37,7 @@ function shutters(art: HTMLElement) {
   screen.setAttribute('aria-hidden', 'true')
   const slats = Array.from({ length: 12 }, (_, i) => {
     const slat = document.createElement('i')
-    slat.style.backgroundColor = inks[(i + (i % 5 === 0 ? 1 : 0)) % 4]
+    slat.style.backgroundColor = i % 3 ? ink : 'var(--color-text)'
     screen.append(slat)
     return slat
   })
@@ -61,8 +64,6 @@ export function installPrintMotion(resuming: boolean) {
   const hero = document.querySelector<HTMLElement>('#wallpaper_intro')
   const cover = hero?.closest<HTMLElement>('.opening-reel')
   const opening = hero?.querySelector<HTMLElement>('.opening')
-  const interlude = document.querySelector<HTMLElement>('.chapter-run')
-  let titleCard: ReturnType<typeof chapter>
   const strip = document.querySelector<HTMLElement>('.strip-run')
   const stage = strip?.querySelector<HTMLElement>('.strip-stage')
   const reel = stage?.querySelector<HTMLElement>('.moments')
@@ -72,7 +73,7 @@ export function installPrintMotion(resuming: boolean) {
   const live = new Map<Element, Animation>()
   const drawing = new Map<Element, () => void>()
   let reading: gsap.core.Tween | undefined
-  // Keep the live DOM intact while indexing graphemes for the two spot inks.
+  // Keep the live DOM intact while indexing graphemes for the spot ink and its contrast shade.
   function inkRun(node: HTMLElement) {
     if (!('highlights' in CSS) || typeof Highlight === 'undefined' || !('Segmenter' in Intl)) return false
     const letters: Range[] = []
@@ -119,8 +120,10 @@ export function installPrintMotion(resuming: boolean) {
     return true
   }
   let triggers: ScrollTrigger[] = []
-  // Scroll-bound type has one owner for both forward and reverse playback.
-  const scrollType = new Map<HTMLElement, Pen>()
+  let film: gsap.core.Tween | undefined
+  let fold: gsap.core.Tween | undefined
+  const frame = { position: 0 }
+  const background = { position: 0 }
   const firstVisit =
     !resuming &&
     !location.hash &&
@@ -163,14 +166,22 @@ export function installPrintMotion(resuming: boolean) {
         play(
           stroke,
           [
-            { strokeDasharray: String(length), strokeDashoffset: String(length), stroke: inks[i % 2] },
+            {
+              strokeDasharray: String(length),
+              strokeDashoffset: String(length),
+              stroke: ink,
+            },
             {
               strokeDasharray: String(length),
               strokeDashoffset: String(length * 0.29),
               stroke: 'currentColor',
               offset: 0.56,
             },
-            { strokeDasharray: String(length), strokeDashoffset: '0', stroke: 'currentColor' },
+            {
+              strokeDasharray: String(length),
+              strokeDashoffset: '0',
+              stroke: 'currentColor',
+            },
           ],
           780,
           delay + i * 118,
@@ -181,14 +192,28 @@ export function installPrintMotion(resuming: boolean) {
     if (node.matches(interactive)) {
       // A pair of registration bars draws through the lower edge only.
       // The control's text and hit rectangle stay intact at every phase.
-      const image = 'linear-gradient(110deg,#00aeef 0 46%,#ed008c 46% 79%,#fff000 79%)'
-      const plate = { backgroundImage: image, backgroundRepeat: 'no-repeat', backgroundSize: '0% 3px' }
+      const image = 'linear-gradient(var(--plate) 0 100%)'
+      const plate = {
+        backgroundImage: image,
+        backgroundRepeat: 'no-repeat',
+        backgroundSize: '0% 3px',
+      }
       play(
         node,
         [
           { ...plate, backgroundPosition: 'left bottom' },
-          { ...plate, backgroundSize: '100% 3px', backgroundPosition: 'left bottom', offset: 0.44 },
-          { ...plate, backgroundSize: '100% 3px', backgroundPosition: 'right bottom', offset: 0.56 },
+          {
+            ...plate,
+            backgroundSize: '100% 3px',
+            backgroundPosition: 'left bottom',
+            offset: 0.44,
+          },
+          {
+            ...plate,
+            backgroundSize: '100% 3px',
+            backgroundPosition: 'right bottom',
+            offset: 0.56,
+          },
           { ...plate, backgroundPosition: 'right bottom' },
         ],
         1300,
@@ -261,7 +286,7 @@ export function installPrintMotion(resuming: boolean) {
     (items) => {
       let delay = 0
       for (const item of items) {
-        if (!item.isIntersecting || scrollType.has(item.target as HTMLElement)) continue
+        if (!item.isIntersecting) continue
         const el = item.target as HTMLElement
         if (!el.offsetWidth || getComputedStyle(el).visibility === 'hidden') continue
         entries.unobserve(el)
@@ -275,7 +300,9 @@ export function installPrintMotion(resuming: boolean) {
           (!firstVisit && item.time < 600)
         )
           continue
-        if (el.matches('h1,h2')) heading(el)
+        if (el.matches('h1,h2,.caption h3')) heading(el)
+        else if (el.matches('.time-study')) all<SVGPathElement>('path', el).forEach(revealLine)
+        else if (el.matches('section')) el.setAttribute('data-printed', '')
         else if (el.matches('.signature')) {
           const logo = el.querySelector<SVGSVGElement>('.wordmark')
           if (logo) mark(logo)
@@ -289,45 +316,72 @@ export function installPrintMotion(resuming: boolean) {
     { rootMargin: '0px 0px -6% 0px' },
   )
   function watch(base: ParentNode) {
-    for (const el of all(`h1,h2,${finePrint},${interactive},.art,.signature`, base)) {
+    for (const el of all(
+      `h1,h2,.caption h3,.time-study,#main > section,.utility.help > section,${finePrint},${interactive},.art,.signature`,
+      base,
+    )) {
       if (
-        scrollType.has(el) ||
-        el.closest('[data-chapter],.site-nav,dialog,.skip,.sr-only,.logo,.image-fallback[hidden]') ||
+        el.closest('.site-nav,dialog,.skip,.sr-only,.logo,.image-fallback[hidden]') ||
         (el.matches('span.label') && el.parentElement?.closest('label,p,button,figcaption')) ||
-        (el.closest('.hero-wallpaper') && !el.closest('.hero-art')) ||
-        (el.closest('.moment') && strip?.hasAttribute('data-track'))
+        (el.closest('.hero-wallpaper') && (!el.closest('.hero-art') || !!el.closest('[data-print]'))) ||
+        (el.closest('.moment:not(:first-child)') && strip?.hasAttribute('data-track'))
       )
         continue
       entries.observe(el)
     }
   }
 
-  // Use the actual scroll position as the playhead. A long native runway
-  // gives each panel a reading interval between horizontal travel beats.
-  function scrub(target: HTMLElement, start: string, end: string, render: (p: number) => void) {
-    const update = (s: ScrollTrigger) => render(s.progress)
-    const trigger = ScrollTrigger.create({ trigger: target, start, end, onUpdate: update, onRefresh: update })
-    triggers.push(trigger)
-    render(trigger.progress)
+  // Scroll fires a cue. Once started, the clock carries each shot to its
+  // resting pose even if there are no more wheel or touch events.
+  function runFilm(from: number, to: number, speed = 1) {
+    film?.kill()
+    frame.position = from
+    moveFilm(from)
+    if (from === to) return
+    film = gsap.to(frame, {
+      position: to,
+      duration: (12 * Math.abs(to - from)) / speed,
+      ease: 'none',
+      onUpdate: () => moveFilm(frame.position),
+    })
+  }
+  function cueFilm() {
+    if (!strip || !reel) return
+    const mast = head?.offsetHeight ?? 0
+    const cue = ScrollTrigger.create({
+      trigger: strip,
+      start: 'top ' + (mast + 30),
+      end: 'bottom bottom',
+      onEnter: () => runFilm(frame.position, 1),
+      onLeave: () => runFilm(frame.position, 1, 5),
+      onEnterBack: () => runFilm(frame.position, 0),
+      onLeaveBack: () => runFilm(frame.position, 0, 5),
+      onUpdate(self) {
+        if (!self.isActive || reel.contains(document.activeElement)) return
+        const p = self.progress
+        // Catch up without seeking across the frames between two shots.
+        const lead = (p - frame.position) * self.direction
+        if (lead > 0.18) runFilm(frame.position, self.direction > 0 ? 1 : 0, 1 + lead * 4)
+      },
+    })
+    triggers.push(cue)
+    if (cue.isActive) runFilm(cue.progress, 1)
+    else runFilm(cue.progress, cue.progress)
   }
   let currentShot = -1
   function moveFilm(p: number) {
     if (!reel || shots.length !== 3) return
     // Keep the first plate live until the reader actually enters.
-    const x = smooth((p - 0.17) / 0.21) + smooth((p - 0.61) / 0.21)
+    const x = smooth((p - 0.23) / 0.17) + smooth((p - 0.62) / 0.17)
     reel.scrollLeft = ((reel.scrollWidth - reel.clientWidth) * x) / 2
     bars.forEach((bar, i) => bar.style.setProperty('--rest', percent(1 - (p * 3 - i))))
     shots.forEach((shot, i) => studies.seek(shot, clamp(p * 3 - i)))
     const active = x < 0.18 ? 0 : x < 1.18 ? 1 : 2
-    if (active === currentShot && seen.has(shots[active])) return
+    if (active === currentShot) return
     currentShot = active
     const panel = shots[active]
-    if (
-      seen.has(panel) ||
-      p === 1 ||
-      (p === 0 && (strip?.getBoundingClientRect().top ?? innerHeight) > innerHeight * 0.72)
-    )
-      return
+    // The first shot enters vertically, so the intersection observer owns it.
+    if (active === 0 || seen.has(panel) || p === 1) return
     seen.add(panel)
     const art = panel.querySelector<HTMLElement>('.art')
     if (art) scene(art)
@@ -341,7 +395,6 @@ export function installPrintMotion(resuming: boolean) {
     opening?.toggleAttribute('data-alert', wake || touched)
   }
   function expose(p: number) {
-    hero?.style.setProperty('--opening-rest', percent(1 - p))
     if (opening) studies.seek(opening, p)
     const next = p > 0.38
     if (next !== wake) {
@@ -381,10 +434,8 @@ export function installPrintMotion(resuming: boolean) {
     reading?.kill()
     for (const cancel of drawing.values()) cancel()
     for (const animation of live.values()) animation.cancel()
-    for (const pen of scrollType.values()) pen.remove()
-    scrollType.clear()
-    titleCard?.remove()
-    titleCard = undefined
+    film?.kill()
+    fold?.kill()
     for (const trigger of triggers) trigger.kill()
     triggers = []
   }
@@ -392,92 +443,60 @@ export function installPrintMotion(resuming: boolean) {
     stop()
     studies.refresh()
     const enabled = !muted()
-    const mast = innerWidth > 760 ? (head?.offsetHeight ?? 0) : 0
+    const mast = head?.offsetHeight ?? 0
     if (cover && hero && opening) {
-      // The inline title and controls remain reachable even on short screens.
-      const hold = enabled && innerWidth > 760 && hero.offsetHeight + mast <= innerHeight + 2
+      const hold = enabled && hero.offsetHeight + mast <= innerHeight + 2
       cover.toggleAttribute('data-hold', hold)
-      if (hold) scrub(cover, 'top ' + mast, 'bottom bottom', expose)
-      else if (enabled) scrub(opening, 'top 65%', 'bottom 55%', expose)
-      else {
+      if (enabled) {
+        const morph = (end: number) => {
+          fold?.kill()
+          fold = gsap.to(background, {
+            position: end,
+            duration: end ? 2.45 : 1.65,
+            ease: 'power2.inOut',
+            onUpdate: () => expose(background.position),
+          })
+        }
+        const start = cover.getBoundingClientRect().top + scrollY - mast
+        const trigger = ScrollTrigger.create({
+          trigger: cover,
+          start: Math.max(0, start) + 1,
+          end: 'bottom top',
+          onEnter: () => morph(1),
+          onLeaveBack: () => morph(0),
+        })
+        triggers.push(trigger)
+        if (trigger.progress > 0) morph(1)
+        else if (background.position) morph(0)
+      } else {
+        background.position = 0
         expose(0)
         touched = false
         alertPose()
       }
     }
-    if (enabled && interlude && innerHeight >= 480) {
-      interlude.dataset.chapter = ''
-      titleCard = chapter(interlude)
-      if (titleCard) scrub(interlude, 'top 65%', 'bottom bottom', (p) => titleCard?.draw(p))
-      else interlude.removeAttribute('data-chapter')
-    }
     if (strip && stage && reel) {
       strip.toggleAttribute('data-track', enabled)
-      if (
-        stage.offsetHeight + mast > innerHeight + 2 ||
-        (innerWidth <= 760 && reel.offsetHeight + 125 > innerHeight)
-      )
-        strip.removeAttribute('data-track')
+      if (stage.offsetHeight + mast > innerHeight + 2) strip.removeAttribute('data-track')
       currentShot = -1
-      if (strip.hasAttribute('data-track')) {
-        scrub(strip, 'top ' + mast, 'bottom bottom', moveFilm)
-        scrub(strip, 'top 72%', 'top 56%', (p) => {
-          if (p > 0 && p < 1 && !seen.has(shots[0])) moveFilm(0)
-        })
-      } else reel.scrollLeft = 0
+      if (strip.hasAttribute('data-track')) cueFilm()
+      else reel.scrollLeft = 0
     }
-    if (enabled) {
-      for (const section of all('#main > section,.utility.help > section')) {
-        scrub(section, 'top 94%', 'top 42%', (p) => {
-          section.style.setProperty('--rule-rest', percent(1 - smooth(p)))
-          section.style.setProperty('--flood', percent(smooth(p * 1.7)))
-        })
-      }
-      for (const art of all('.print-study')) {
-        if (
-          !art.closest('.hero-wallpaper,.moment') ||
-          (art.closest('.moment') && !strip?.hasAttribute('data-track'))
-        )
-          scrub(art, 'top bottom', 'bottom top', (p) => studies.seek(art, p))
-      }
-      for (const study of all<SVGSVGElement>('.time-study')) {
-        const lines = all<SVGPathElement>('path', study)
-        const sink = study.closest<HTMLElement>('section')!
-        if (sink.id === 'wallpaper_setup') {
-          scrub(sink, 'top 96%', 'top 36%', (p) => {
-            lines.forEach((line, i) => {
-              line.style.strokeDasharray = '1'
-              line.style.strokeDashoffset = String((i % 2 ? 1 : -1) * (1 - smooth((p - i * 0.011) / 0.65)))
-            })
-          })
-        } else if (firstVisit) lines.forEach((line, i) => revealLine(line, i))
-      }
-      if (head)
-        scrub(document.body, 'top top', 'bottom bottom', (p) =>
-          head.style.setProperty('--unread', percent(1 - p)),
-        )
+    if (enabled && head) {
+      const read = (s: ScrollTrigger) => head.style.setProperty('--unread', percent(1 - s.progress))
+      triggers.push(
+        ScrollTrigger.create({
+          trigger: document.body,
+          start: 'top top',
+          end: 'bottom bottom',
+          onUpdate: read,
+          onRefresh: read,
+        }),
+      )
     } else {
-      for (const section of all('#main > section,.utility.help > section'))
-        section.style.removeProperty('--rule-rest')
       head?.style.removeProperty('--unread')
       answer?.remove()
       answer = undefined
-      all<SVGPathElement>('.time-study path').forEach((line) => (line.style.strokeDashoffset = '0'))
-    }
-    for (const el of all('.tracing:not([data-chapter] h2)')) {
-      if (enabled && el.offsetWidth) trace(el)?.draw(1)
-      else {
-        el.querySelector('.trace-layer')?.remove()
-        el.classList.remove('tracing')
-      }
-    }
-    if (enabled) {
-      for (const el of all('#device_comparison > h2,#setup-heading,#cost-heading,#site_footer .support h2')) {
-        const pen = trace(el)
-        if (!pen) continue
-        scrollType.set(el, pen)
-        scrub(el, 'top 100%', 'top 52%', (p) => scrollType.get(el)?.draw(0.04 + 0.96 * smooth(p)))
-      }
     }
     watch(document)
   }
@@ -488,15 +507,15 @@ export function installPrintMotion(resuming: boolean) {
     if (muted()) return
     if (wake || touched) prepareAnswer()
     requestAnimationFrame(() => ScrollTrigger.refresh())
-    for (const el of all('.caption h3.tracing')) trace(el)?.draw(1)
+    for (const el of all('.caption h3')) drawing.get(el)?.()
     studies.refresh()
     for (const status of all('#availability,#cost-status p,[data-status]')) reveal(status)
     const title = hero?.querySelector('h1')
     if (title) {
       if (title.getBoundingClientRect().bottom > 0) heading(title)
-      else trace(title)?.draw(1)
+      else drawing.get(title)?.()
     }
-    all('[data-scene] .art').forEach((el) => {
+    all('[data-scene]:not(.opening[data-print]) .art').forEach((el) => {
       const r = el.getBoundingClientRect()
       if (r.bottom > 0 && r.top < innerHeight && r.left < innerWidth && r.right > 0) scene(el)
     })
@@ -517,36 +536,19 @@ export function installPrintMotion(resuming: boolean) {
       return
     }
     all('.glyph', el).forEach((icon) => reveal(icon))
-    if (el.classList.contains('tracing') && !drawing.has(el)) {
-      if (el.closest('[data-chapter]')) return
-      all<SVGPathElement>('.trace-layer path', el).forEach((path, i) => {
-        play(
-          path,
-          [{ stroke: 'currentColor' }, { stroke: inks[i % 2] }, { stroke: 'currentColor' }],
-          550,
-          i * 26,
-        )
-      })
-    } else if (el.matches('p,figcaption,a,summary,button,label,h3') && !drawing.has(el)) {
+    if (el.matches('p,figcaption,a,summary,button,label,h1,h2,h3') && !drawing.has(el)) {
       if (!inkRun(el))
         play(
           el,
-          [
-            { textShadow: 'none' },
-            { textShadow: '-0.035em 0 #00aeef, .035em 0 #ed008c' },
-            { textShadow: 'none' },
-          ],
+          [{ textShadow: 'none' }, { textShadow: '0.035em 0 var(--plate)' }, { textShadow: 'none' }],
           680,
         )
     }
     if (e.type === 'focusin' && el.closest('.moment') && strip?.hasAttribute('data-track')) {
       const panel = el.closest<HTMLElement>('.moment')!
       const index = shots.indexOf(panel)
-      if (index !== currentShot) {
-        const cue = triggers.find((t) => t.trigger === strip)
-        if (cue)
-          scrollTo({ top: cue.start + (0.08 + index * 0.415) * (cue.end - cue.start), behavior: 'instant' })
-      }
+      const position = [0.08, 0.5, 0.92][index]
+      runFilm(position, position)
     }
   }
   document.addEventListener('pointerover', respond)
@@ -603,27 +605,17 @@ export function installPrintMotion(resuming: boolean) {
     const logo = head?.querySelector<SVGSVGElement>('.wordmark')
     if (logo) mark(logo)
     all(
-      '.nav-links a,.utilities a,.utilities button,.inside .action-bar > *,.opening-context,.hero-copy .lead,.intro label,.hero-copy .action-bar > *',
+      '.nav-links a,.inside .action-bar > *,.opening-context,.hero-copy .lead,.intro label,.hero-copy .action-bar > *',
     ).forEach((el, i) => {
       if (el.offsetWidth) reveal(el, Math.min(i * 125, 1320))
     })
   }
   document.fonts.ready.then(() => {
-    // Re-measure if Plex arrived after the initial layout.
-    for (const el of scrollType.keys()) {
-      const fresh = trace(el)
-      if (fresh) scrollType.set(el, fresh)
-    }
-    if (interlude && titleCard && !muted()) {
-      titleCard.remove()
-      interlude.dataset.chapter = ''
-      titleCard = chapter(interlude)
-    }
     delete root.dataset.printPending
     const title = hero?.querySelector('h1')
     if (title && !muted()) {
       if (firstVisit && scrollY < innerHeight / 2) heading(title)
-      else trace(title)?.draw(1)
+      else drawing.get(title)?.()
     }
     ScrollTrigger.refresh()
   })

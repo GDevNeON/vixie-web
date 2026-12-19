@@ -5,12 +5,12 @@ const {kind}=Astro.props
 const variant={wallpaper_dozing:0,contact_before:1,contact_after:2,quiet_workspace:3,wallpaper_contact:4,wallpaper_applied:5}[kind]
 ---
 <div class="print-study" data-study={variant} aria-hidden="true">
-  <svg viewBox="0 0 800 800" preserveAspectRatio="xMidYMid slice" class="print-proof">
+  {variant !== 0 && <svg viewBox="0 0 800 800" preserveAspectRatio="xMidYMid slice" class="print-proof">
     {Array.from({length:38},(_,i)=>
       <ellipse cx="400" cy="400" rx="148" ry="342" fill="none"
         transform={`rotate(${i*4.74} 400 400)`}
-        stroke={i<9?'#00aeef':i<18?'#ed008c':i<28?'#fff000':'#101010'} stroke-width="9"/>)}
-  </svg>
+        stroke="var(--plate)" stroke-width="9"/>)}
+  </svg>}
   <canvas></canvas>
   <div class="register"><i></i><i></i><i></i><i></i></div>
 </div>

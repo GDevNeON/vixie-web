@@ -114,6 +114,7 @@ function publicTree() {
     'fonts/ibm-plex-sans-OFL.txt', 'fonts/ibm-plex-mono-OFL.txt',
     ...['latin', 'vietnamese'].flatMap(script => [
       `fonts/ibm-plex-mono-${script}-400-normal.woff2`,
+      `fonts/ibm-plex-sans-${script}-300-normal.woff2`,
       `fonts/ibm-plex-sans-${script}-400-normal.woff2`,
       `fonts/ibm-plex-sans-${script}-600-normal.woff2`,
     ]),

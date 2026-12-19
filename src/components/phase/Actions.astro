@@ -20,10 +20,12 @@ const downloadCurrent=Astro.url.pathname.replace(/\/+$/,'')===link.download.spli
     {home && <a class="secondary comparison-link" data-motion-owner="A05" href="#device_comparison">
       {t('compare')}<Icon name="arrow-down" />
     </a>}
+    {!home && <>
     <a id="actions-language" class="lang-switch dock-language" data-motion-owner="A04"
       href={languageHref} lang={other} hreflang={other} data-language><Icon name="globe"/>{otherName}</a>
     <button id="actions-menu" class="icon-button dock-menu" data-motion-owner="A04" type="button"
       data-menu aria-haspopup="dialog" aria-controls="sheet" aria-label={openMenu}><Icon name="menu"/></button>
+    </>}
   </div>
 </div>
 

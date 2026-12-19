@@ -5,7 +5,6 @@ import Actions from './Actions.astro'
 import Choices from './Choices.astro'
 import Scene from './Scene.astro'
 import TimeStudy from './TimeStudy.astro'
-import Wordmark from '../cinematic-world/Wordmark.astro'
 import Icon from './Icon.astro'
 import '../../styles/story.css'
 import '../../styles/playback.css'
@@ -48,14 +47,8 @@ const hasResponse = review && platforms.some(os =>
   <div class="hero-art"><Scene lang={lang} kind="wallpaper_dozing" hero homeOpening/></div>
 </section>
 </div>
-<section id="companion_response">
-  <div class="chapter-run">
-    <div class="chapter-plate">
-      <div class="brand-pass" aria-hidden="true"><Wordmark /></div>
-      <canvas class="chapter-grid" aria-hidden="true"></canvas>
-      <h2>{t('response')}</h2>
-    </div>
-  </div>
+<section id="companion_response" aria-labelledby="response-heading">
+  <h2 id="response-heading">{t('response')}</h2>
   <div class="strip-run">
     <div class="strip-stage">
   <div class="moments" data-motion-owner="A13" data-cinema-response-label={hasResponse ? t('responseIllustration') : undefined}>

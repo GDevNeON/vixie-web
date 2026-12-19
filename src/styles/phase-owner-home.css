@@ -7,49 +7,36 @@
   margin-inline: auto;
 }
 .opening-reel {
-  --edge: max(var(--space-gutter), 50% - 720px);
   position: relative;
   border-bottom: 1px solid var(--color-text);
 }
 #wallpaper_intro.hero-wallpaper {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
-  align-items: center;
-  min-height: calc(100svh - var(--mast-height) - 1px);
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: calc(100svh - var(--persistent-mast-height, var(--mast-height)) - 1px);
   gap: 0;
   padding: 0;
+  isolation: isolate;
   background: var(--color-canvas);
 }
 #wallpaper_intro .hero-copy {
   grid-area: 1/1;
+  position: relative;
+  z-index: 1;
   display: block;
-  width: auto;
-  margin: 0;
-  padding: clamp(2rem, 5vh, 5rem) 2vw clamp(3rem, 7vh, 6rem) max(var(--space-gutter), 50vw - 720px);
-  text-align: left;
+  width: min(100% - 2 * var(--space-gutter), 66rem);
+  margin: 0 auto;
+  padding-block: clamp(2rem, 7svh, 5rem);
+  text-align: center;
+  pointer-events: none;
+}
+#wallpaper_intro .hero-copy > * {
+  pointer-events: auto;
 }
 #wallpaper_intro .opening-context {
-  width: fit-content;
-  max-width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 clamp(1.5rem, 4vh, 3rem);
-  font: 500 var(--text-label)/1.4 var(--font-secondary);
-  color: var(--color-text);
-}
-.opening-context::before {
-  content: '';
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin: 0 10px 10px 0;
-  background: var(--color-cyan);
-  box-shadow:
-    10px 0 var(--color-magenta),
-    0 10px var(--color-yellow),
-    10px 10px var(--color-text);
+  display: none;
 }
 .opening-context [data-opening-context='illustration'],
 .hero-wallpaper:has(.opening[data-ready]) .opening-context [data-opening-context='app']:has(+ span) {
@@ -59,27 +46,28 @@
   display: inline;
 }
 #wallpaper_intro.hero-wallpaper h1 {
-  width: 100%;
-  font: 600 clamp(3.25rem, min(6.05vw, 10.5svh), 7rem)/1.01 var(--font-primary);
-  letter-spacing: -0.062em;
+  width: min(100%, 20ch);
+  font: 300 clamp(2.85rem, min(6.45vw, 10.5svh), 6.5rem)/1.06 var(--font-primary);
+  letter-spacing: -0.048em;
   text-wrap: balance;
-  margin: 0;
+  margin: 0 auto;
+  hyphens: none;
   overflow-wrap: break-word;
 }
 #wallpaper_intro.hero-wallpaper h1:lang(vi) {
-  line-height: 1.06;
-  letter-spacing: -0.057em;
+  line-height: 1.17;
+  letter-spacing: -0.038em;
 }
 #wallpaper_intro .lead {
-  max-width: 34ch;
-  margin: clamp(1.25rem, 3.2vh, 2.5rem) 0 0;
+  max-width: min(54ch, 68vw);
+  margin: clamp(1.1rem, 3svh, 2.25rem) auto 0;
   font-size: clamp(1rem, 1.38vw, 1.375rem);
   line-height: 1.45;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 #wallpaper_intro .intro {
   width: min(100%, 22rem);
-  margin: clamp(1.5rem, 4vh, 3rem) 0 1rem;
+  margin: clamp(1.5rem, 4svh, 3rem) auto 1rem;
   gap: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -102,26 +90,52 @@
 #wallpaper_intro .intro label:not(:has(:checked)) .check {
   display: none;
 }
+#wallpaper_intro .action-slot {
+  width: min(100%, 22rem);
+  margin-inline: auto;
+}
 #wallpaper_intro .action-bar:not(.docked) {
-  margin: 0;
-  max-width: 100%;
-  justify-content: start;
-  text-align: left;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: 'download compare' 'availability availability';
+  gap: 12px;
+  text-align: center;
+}
+#wallpaper_intro .action-bar :is(.primary, .comparison-link) {
+  justify-self: stretch;
+  justify-content: center;
+  padding-inline: 4px;
+  font-size: clamp(0.875rem, 1.12vw, 1.0625rem);
 }
 #wallpaper_intro .primary {
   font-weight: 600;
 }
 #wallpaper_intro .hero-art {
-  grid-area: 1/2;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   min-height: 0;
   margin: 0;
-  position: relative;
-  align-self: stretch;
   container: none;
   max-width: none;
   isolation: isolate;
+}
+#wallpaper_intro .opening[data-print] :is(.register, figcaption) {
+  display: none;
+}
+#wallpaper_intro .opening[data-print] :is(.print-study, .art) {
+  background: var(--color-canvas);
+}
+#wallpaper_intro .opening:not([data-print]) .art::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  z-index: 3;
+  background: color-mix(in srgb, var(--color-canvas) 82%, transparent);
+  pointer-events: none;
 }
 #wallpaper_intro .opening {
   position: absolute;
@@ -184,90 +198,50 @@
   width: clamp(26px, 5vw, 58px);
   padding: 1%;
 }
-#wallpaper_intro .hero-copy::after {
+.opening-reel[data-hold]::after {
   content: '';
-  position: absolute;
-  left: var(--edge);
-  bottom: 0;
-  width: min(19rem, 35%);
-  height: 9px;
-  background: repeating-linear-gradient(115deg, var(--color-text) 0 3px, transparent 3px 8px);
-  clip-path: inset(0 var(--opening-rest, 0%) 0 0);
+  display: block;
+  height: 74svh;
 }
-@media (width > 760px) {
-  #wallpaper_intro .action-bar:not(.docked) {
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 12px clamp(12px, 2.4vw, 40px);
-  }
-  #wallpaper_intro .action-bar .primary {
-    justify-self: start;
-  }
-  #wallpaper_intro .action-bar :is(.primary, .secondary) {
-    font-size: clamp(0.875rem, 1.12vw, 1.0625rem);
-  }
-  #wallpaper_intro .action-bar .comparison-link {
-    justify-self: start;
-  }
-  .opening-reel[data-hold]::after {
-    content: '';
-    display: block;
-    height: 135svh;
-  }
-  .opening-reel[data-hold] #wallpaper_intro {
-    position: sticky;
-    top: var(--persistent-mast-height, var(--mast-height));
-  }
-}
-@media (width <= 1023px) and (width > 760px) {
-  #wallpaper_intro .action-bar .primary {
-    padding-inline: 0.75rem;
-  }
-  #wallpaper_intro.hero-wallpaper h1 {
-    font-size: 5.6vw;
-  }
+.opening-reel[data-hold] #wallpaper_intro {
+  position: sticky;
+  top: var(--persistent-mast-height, var(--mast-height));
 }
 @media (width <= 760px) {
-  #wallpaper_intro.hero-wallpaper {
-    grid-template-columns: 100%;
-    min-height: 0;
-  }
-  #wallpaper_intro .hero-copy {
-    padding: 24px var(--space-gutter) 28px;
-  }
-  #wallpaper_intro .opening-context {
-    margin-bottom: 16px;
-  }
   #wallpaper_intro.hero-wallpaper h1 {
-    font-size: clamp(2.6rem, 10.6vw, 4.3rem);
+    font-size: clamp(2rem, 10.1vw, 3.9rem);
+    max-width: 93%;
   }
   #wallpaper_intro .lead {
-    font-size: 1rem;
-    margin-top: 14px;
+    max-width: min(32ch, 85%);
+    margin-top: 18px;
   }
   #wallpaper_intro .intro {
-    width: 100%;
-    max-width: 26rem;
-    margin: 20px 0 10px;
+    margin: 26px auto 12px;
+    width: min(90%, 22rem);
+  }
+  #wallpaper_intro .action-slot {
+    width: min(90%, 22rem);
   }
   #wallpaper_intro .intro label {
     min-height: 48px;
+    gap: 5px;
   }
-  #wallpaper_intro .hero-art {
-    grid-area: 2/1;
-    height: clamp(20rem, 102vw, 33rem);
-  }
-  #wallpaper_intro .hero-copy::after {
-    display: none;
-  }
-  #wallpaper_intro .opening figcaption {
-    font-size: 10px;
-    padding: 6px 12px;
+  #wallpaper_intro .action-bar .primary {
+    min-height: 48px;
   }
   #wallpaper_intro .action-bar:not(.docked) {
-    row-gap: 6px;
+    gap: 6px;
+  }
+  #wallpaper_intro .action-bar :is(.primary, .comparison-link) {
+    font-size: 0.875rem;
+    gap: 5px;
   }
 }
 @media (width <= 350px) {
+  #wallpaper_intro .action-bar :is(.primary, .comparison-link) {
+    font-size: 0.8125rem;
+  }
   #wallpaper_intro .intro label {
     gap: 3px;
   }
@@ -278,5 +252,12 @@
 @media (forced-colors: active) {
   #wallpaper_intro .intro label:has(:checked) {
     outline: 2px solid Highlight;
+  }
+}
+
+@media (width>760px) {
+  #wallpaper_intro .action-bar .comparison-link:lang(en) {
+    font-size: 0.94rem;
+    gap: 4px;
   }
 }

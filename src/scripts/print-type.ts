@@ -4,21 +4,39 @@ const ns = 'http://www.w3.org/2000/svg'
 const clamp = (n: number) => Math.min(1, Math.max(0, n))
 const inks = ['var(--color-cyan)', 'var(--color-magenta)', 'currentColor']
 
-/** The original text supplies line breaks, hit testing and the accessible name.
- * The pen follows hand-authored centerlines, never the perimeter of a glyph. */
+let serial = 0
+
+/** The browser typesets Plex, including ligatures, kerning and accents.
+ * A broad invisible nib opens a mask on the real text, one pen lift at a time. */
 export function trace(node: HTMLElement) {
-  node.querySelector('.trace-layer')?.remove()
-  node.classList.remove('tracing')
   const em = parseFloat(getComputedStyle(node).fontSize)
-  if (em < 20 || !CSS.supports('-webkit-text-fill-color', 'transparent')) return
+  if (em < 20 || !CSS.supports('mask-image', 'url(#trace)')) return
   const box = node.getBoundingClientRect()
   const layer = document.createElementNS(ns, 'svg')
   layer.setAttribute('aria-hidden', 'true')
   layer.classList.add('trace-layer')
+  const mask = document.createElementNS(ns, 'mask')
+  mask.id = 'plex-pen-' + ++serial
+  // Percentages resolve against the SVG viewport, which is intentionally
+  // tiny. Use the actual heading box, including room for accents.
+  mask.setAttribute('maskUnits', 'userSpaceOnUse')
+  mask.setAttribute('x', String(-em))
+  mask.setAttribute('y', String(-em))
+  mask.setAttribute('width', String(box.width + 2 * em))
+  mask.setAttribute('height', String(box.height + 2 * em))
+  mask.setAttribute('mask-type', 'alpha')
+  mask.setAttribute('fill', 'none')
+  mask.setAttribute('stroke', 'white')
+  mask.setAttribute('stroke-linecap', 'round')
+  mask.setAttribute('stroke-linejoin', 'round')
+  layer.append(mask)
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
   const range = new Range()
   const letters: { pen: SVGPathElement; start: number; duration: number }[] = []
-  const scale = em * 0.0067
+  const scale = em * 0.00698
+  let lineTop = -Infinity
+  let line: SVGGElement
+  const lineHeight = parseFloat(getComputedStyle(node).lineHeight) || em * 1.12
   let beat = 0
   function stroke(path: string, x: number, y: number, sx: number, duration: number) {
     const pen = document.createElementNS(ns, 'path')
@@ -39,8 +57,8 @@ export function trace(node: HTMLElement) {
     pen.setAttribute('transform', `translate(${x} ${y})`)
     pen.setAttribute('pathLength', '1')
     pen.setAttribute('stroke-dasharray', '1 1')
-    pen.setAttribute('stroke-width', String(em * 0.089))
-    layer.append(pen)
+    pen.setAttribute('stroke-width', String(em * (duration < 0.5 ? 0.176 : 0.225)))
+    line.append(pen)
     letters.push({ pen, start: beat, duration })
     beat += duration * 0.42
   }
@@ -56,9 +74,25 @@ export function trace(node: HTMLElement) {
       if (!rect.width) continue
       const glyph = letter(char)
       if (!glyph) return
-      const width = Math.max(em * 0.08, rect.width - em * 0.173)
+      const width = Math.max(em * 0.08, rect.width - em * 0.15)
       const cx = rect.left - box.left - node.clientLeft + rect.width * 0.5
-      const top = rect.top - box.top - node.clientTop + rect.height / 2 - em * 0.295
+      const top = rect.top - box.top - node.clientTop + rect.height / 2 - em * 0.323
+      // Keep descenders from exposing tone marks on the line below.
+      if (Math.abs(top - lineTop) > em * 0.5) {
+        lineTop = top
+        line = document.createElementNS(ns, 'g')
+        const clip = document.createElementNS(ns, 'clipPath')
+        clip.id = mask.id + '-row-' + mask.childElementCount
+        const rect = document.createElementNS(ns, 'rect')
+        rect.setAttribute('x', String(-em))
+        rect.setAttribute('y', String(top + em * 0.909 - lineHeight))
+        rect.setAttribute('width', String(box.width + 2 * em))
+        rect.setAttribute('height', String(lineHeight))
+        clip.append(rect)
+        layer.append(clip)
+        line.setAttribute('clip-path', 'url(#' + clip.id + ')')
+        mask.append(line)
+      }
       const strokes = glyph.body.split(/(?=M)/)
       for (const segment of strokes)
         stroke(segment, cx - width / 2, top, width / 100, 1 / Math.sqrt(strokes.length))
@@ -67,25 +101,23 @@ export function trace(node: HTMLElement) {
     }
   }
   if (!letters.length) return
-  node.append(layer)
-  node.classList.add('tracing')
-  const length = beat + 0.58
-  const prior = new Array<number>(letters.length)
+  document.body.append(layer)
+  node.style.maskImage = 'url(#' + mask.id + ')'
+  const length = letters.reduce((max, s) => Math.max(max, s.start + s.duration), 0)
   function draw(progress: number) {
-    letters.forEach(({ pen, start, duration }, i) => {
+    if (progress >= 1) return remove()
+    for (const { pen, start, duration } of letters) {
       const p = clamp((progress * length - start) / duration)
-      if (prior[i] === p) return
-      prior[i] = p
+      if (p === 1 && pen.style.strokeDashoffset === '0') continue
       pen.style.visibility = p === 0 ? 'hidden' : ''
       pen.style.strokeDashoffset = String(1 - p * p * (3 - 2 * p))
-      pen.style.stroke = p < 0.4 ? inks[i % 2] : 'currentColor'
-    })
+    }
   }
   function remove() {
     layer.remove()
-    node.classList.remove('tracing')
+    if (node.style.maskImage.includes(mask.id)) node.style.removeProperty('mask-image')
   }
-  return { draw, remove, finish: () => draw(1) }
+  return { draw, remove }
 }
 
 /** Preserve the thirteen original pen lifts and round caps, including

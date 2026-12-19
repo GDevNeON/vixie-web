@@ -83,6 +83,28 @@ if (errorRoot && localePrefix && (localePrefix === 'vi' || missingAndroid)) awai
 const recovery = document.body.dataset.page === '404'
 const phone=matchMedia('(max-width:760px)')
 const mast=document.querySelector<HTMLElement>('.site-nav--persistent')
+const compactDock = matchMedia('(max-width:760px) and (max-height:480px)')
+// Clip the paint only. The mast keeps its space for focus and anchor offsets.
+if (mast) {
+  let previous = scrollY
+  let settle = 0
+  const show = () => {
+    clearTimeout(settle)
+    mast.removeAttribute('data-away')
+  }
+  addEventListener('scroll', () => {
+    const y = Math.max(0, scrollY)
+    const down = y > previous
+    previous = y
+    if (!down || y < 4 || compactDock.matches || mast.matches(':has(:focus-visible)') ||
+        document.querySelector('#sheet[open]')) return show()
+    mast.setAttribute('data-away', '')
+    clearTimeout(settle)
+    settle = window.setTimeout(show, 205)
+  }, { passive:true })
+  mast.addEventListener('focusin', show)
+  addEventListener('pageshow', show)
+}
 const theme=matchMedia('(prefers-color-scheme:dark)')
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
 const slot=document.querySelector<HTMLElement>('.action-slot')!
@@ -603,7 +625,7 @@ function scheduleDock(forceMeasure = false) {
   })
 }
 function mastBottom() {
-  return mast && !phone.matches ? Math.max(0, Math.ceil(mast.getBoundingClientRect().bottom)) : 0
+  return mast && !compactDock.matches ? Math.max(0, Math.ceil(mast.getBoundingClientRect().bottom)) : 0
 }
 function measureMast() {
   const measured = mastBottom() + 'px'
@@ -628,7 +650,7 @@ function dock() {
     slot.style.removeProperty('min-height')
   }
   const rect = slot.getBoundingClientRect()
-  const fixed = phone.matches && rect.bottom <= 0
+  const fixed = compactDock.matches && rect.bottom <= 0
   const bottomBeforeInset = root.scrollHeight - innerHeight
   const atEnd = fixed && scrollY >= bottomBeforeInset - 1
   if (fixed && (!wasDocked || reflow)) slot.style.minHeight = Math.ceil(rect.height) + 'px'
@@ -680,7 +702,7 @@ function dock() {
   }
 }
 function clearTop(target: HTMLElement) {
-  if (!mast || phone.matches || sheet.open || mast.contains(target) || target.id === 'main' ||
+  if (!mast || compactDock.matches || sheet.open || mast.contains(target) || target.id === 'main' ||
       target === document.body || !visible(target) || target.hasAttribute('data-focus-without-scroll')) return
   const rect = (target.closest('label') ?? target).getBoundingClientRect()
   const edge = mastBottom() + 8

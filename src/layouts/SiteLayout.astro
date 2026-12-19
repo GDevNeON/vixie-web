@@ -62,7 +62,7 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vi
     {ogImage && <meta name="twitter:image" content={ogImage} />}
     <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
 
-    {[400,600].map(weight=><link rel="preload" href={`/fonts/ibm-plex-sans-${lang==='vi'?'vietnamese':'latin'}-${weight}-normal.woff2`} as="font" type="font/woff2" crossorigin />)}
+    {[300,400,600].map(weight=><link rel="preload" href={`/fonts/ibm-plex-sans-${lang==='vi'?'vietnamese':'latin'}-${weight}-normal.woff2`} as="font" type="font/woff2" crossorigin />)}
     <script is:inline>
       (() => {
         const root = document.documentElement
